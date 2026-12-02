@@ -1,0 +1,140 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: 4.7.2
+
+jobs:
+  test:
+    name: Smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Godot
+        uses: ./.github/actions/setup-godot
+        with:
+          version: ${{ env.GODOT_VERSION }}
+
+      - name: Import project
+        run: godot --headless --path . --import
+
+      - name: Run smoke test
+        run: godot --headless --path . --script res://tests/smoke_test.gd
+
+  release-please:
+    name: Release Please
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  export:
+    name: Export builds
+    # Runs on every PR and push so a broken preset shows up before a release,
+    # and attaches the builds to the GitHub Release when release-please cuts one.
+    needs: [test, release-please]
+    if: ${{ !cancelled() && needs.test.result == 'success' && needs.release-please.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      RELEASE_CREATED: ${{ needs.release-please.outputs.release_created }}
+      RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+      RELEASE_VERSION: ${{ needs.release-please.outputs.version }}
+    steps:
+      # Build the tagged commit, which may be older than this push if an
+      # earlier run on main failed before release-please cut the release.
+      # Empty on PRs and ordinary pushes, so checkout uses the default ref.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+
+      - name: Set up Godot
+        uses: ./.github/actions/setup-godot
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          templates: true
+
+      - name: Stamp version
+        run: |
+          if [ "$RELEASE_CREATED" = "true" ]; then
+            version="$RELEASE_VERSION"
+            label="$RELEASE_VERSION"
+          else
+            version="$(jq -r '."."' .release-please-manifest.json)"
+            label="dev-${GITHUB_SHA::7}"
+          fi
+          echo "LABEL=$label" >> "$GITHUB_ENV"
+          sed -i "/^\[application\]/a config/version=\"$version\"" project.godot
+          sed -i -E "s/^application\/(short_version|version)=.*/application\/\1=\"$version\"/" export_presets.cfg
+          grep -n 'config/version' project.godot
+          grep -nE '^application/(short_version|version)=' export_presets.cfg
+
+      - name: Import project
+        run: godot --headless --path . --import
+
+      - name: Export
+        run: |
+          export_preset() {
+            local preset="$1" out="$2"
+            mkdir -p "$(dirname "$out")"
+            godot --headless --path . --export-release "$preset" "$out"
+            # Godot can exit 0 on a failed export, so check the output exists.
+            test -s "$out" || { echo "::error::Export '$preset' produced no $out"; exit 1; }
+          }
+          export_preset Windows export/windows/TwinBore.exe
+          export_preset Linux   export/linux/TwinBore.x86_64
+          export_preset macOS   export/macos/TwinBore.zip
+          export_preset Web     export/web/index.html
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          name="TwinBore-${LABEL}"
+          (cd export/windows && zip -9 "../../dist/${name}-windows-x86_64.zip" TwinBore.exe)
+          chmod +x export/linux/TwinBore.x86_64
+          tar -C export/linux -czf "dist/${name}-linux-x86_64.tar.gz" TwinBore.x86_64
+          cp export/macos/TwinBore.zip "dist/${name}-macos-universal.zip"
+          (cd export/web && zip -9 -r "../../dist/${name}-web.zip" .)
+          ls -lh dist
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: TwinBore-${{ env.LABEL }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Attach builds to release
+        if: env.RELEASE_CREATED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" dist/* --clobber

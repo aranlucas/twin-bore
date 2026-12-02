@@ -21,6 +21,12 @@ The run has three acts:
    godot --path .
    ```
 
+Or download a build for Windows, Linux, macOS or the web from the [Releases](https://github.com/aranlucas/twin-bore/releases) page. The macOS build is not notarized, so the first launch is blocked: open **System Settings → Privacy & Security** and click **Open Anyway**, or run `xattr -dr com.apple.quarantine "Twin Bore.app"`.
+
+## Releasing
+
+Releases are cut by [release-please](https://github.com/googleapis/release-please) from [Conventional Commits](https://www.conventionalcommits.org/) on `main` (`feat:` bumps the minor version, `fix:` the patch). It keeps a release PR open; merging it tags the version, and CI exports every platform from `export_presets.cfg` and attaches the builds to that GitHub Release. Every PR also runs the exports and uploads them as workflow artifacts.
+
 ## Controls
 
 |            | Player 1 | Player 2 |
