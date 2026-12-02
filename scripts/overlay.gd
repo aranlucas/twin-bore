@@ -4,10 +4,15 @@ extends Node2D
 ## switch beacons, lift pads, falling boulders, the rising magma, and a soft
 ## additive glow around everything that shines.
 
+## Motes repeat every MOTE_SPAN pixels of world; MOTES of them per block.
+const MOTE_SPAN := 512.0
+const MOTES := 26
+
 var game: Game
 var t := 0.0
 var glow: Node2D
 var glow_tex: GradientTexture2D
+var _batch := TriBatch.new()
 
 
 func _ready() -> void:
@@ -25,7 +30,7 @@ func _ready() -> void:
 	glow_tex.height = 64
 	glow = Node2D.new()
 	glow.z_as_relative = false
-	glow.z_index = 3 # over the tiles, under the rigs
+	glow.z_index = 3  # over the tiles, under the rigs
 	var mat := CanvasItemMaterial.new()
 	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	glow.material = mat
@@ -43,21 +48,24 @@ func _process(dt: float) -> void:
 func _draw_glow() -> void:
 	var seen := {}
 	for hud in game.huds:
-		for l: Array in hud.tile_lights:
-			var pos: Vector2 = l[0]
+		for l in hud.tile_lights:
+			var pos := l.pos
 			if seen.has(pos):
 				continue
 			seen[pos] = true
-			var tile: int = l[3]
-			var col: Color = World.GEM_COLOR[tile] if tile != World.MAGMA else Color("ff7b00")
+			var col := World.GEM_COLOR[l.tile] if l.tile != World.MAGMA else Color("ff7b00")
 			var pulse := 0.85 + 0.15 * sin(t * 3.0 + pos.x * 0.05 + pos.y * 0.03)
-			col.a = 0.5 * float(l[2]) * pulse
-			var r: float = float(l[1]) * 0.8
-			glow.draw_texture_rect(glow_tex, Rect2(pos - Vector2(r, r), Vector2(r, r) * 2.0), false, col)
+			col.a = 0.5 * l.strength * pulse
+			var r := l.radius * 0.8
+			glow.draw_texture_rect(
+				glow_tex, Rect2(pos - Vector2(r, r), Vector2(r, r) * 2.0), false, col
+			)
 	if game.warden != null and game.warden.awake():
 		var wc := game.warden.color()
 		wc.a = 0.35
-		glow.draw_texture_rect(glow_tex, Rect2(game.warden.position - Vector2(150, 150), Vector2(300, 300)), false, wc)
+		glow.draw_texture_rect(
+			glow_tex, Rect2(game.warden.position - Vector2(150, 150), Vector2(300, 300)), false, wc
+		)
 
 
 func _draw() -> void:
@@ -66,15 +74,16 @@ func _draw() -> void:
 	var a := game.rigs[0]
 	var b := game.rigs[1]
 	var font := ThemeDB.fallback_font
+	var bt := _batch
 
 	# Link tether.
 	var dist := a.position.distance_to(b.position)
 	if game.linked:
 		var hot := game.bursting()
-		var ready := game.burst_ready()
+		var primed := game.burst_ready()
 		var width := 2.0 + 2.0 * game.sync_charge / Game.CHARGE_MAX + (2.0 if hot else 0.0)
 		var segs := 18
-		var dir := (b.position - a.position)
+		var dir := b.position - a.position
 		var perp := dir.orthogonal().normalized()
 		var prev := a.position
 		for i in range(1, segs + 1):
@@ -82,56 +91,85 @@ func _draw() -> void:
 			var wob := sin(f * PI) * sin(t * 6.0 + f * 9.0) * 4.0
 			var p := a.position + dir * f + perp * wob
 			var c := a.body_color.lerp(b.body_color, f)
-			if hot or (ready and fmod(t, 0.5) < 0.25):
+			if hot or (primed and fmod(t, 0.5) < 0.25):
 				c = Color("ffd166")
 			c.a = 0.55 + 0.25 * sin(t * 4.0)
-			draw_line(prev, p, c, width)
+			bt.line(prev, p, c, width)
 			prev = p
 		var mid := (a.position + b.position) * 0.5
-		draw_circle(mid, 3.0 + sin(t * 6.0) + (3.0 if ready or hot else 0.0), Color("ffd166") if ready or hot else Color("c77dff"))
-	elif (a.state == Rig.State.DOWNED or b.state == Rig.State.DOWNED) and dist < game.link_range() * 1.5:
+		bt.circle(
+			mid,
+			3.0 + sin(t * 6.0) + (3.0 if primed or hot else 0.0),
+			Color("ffd166") if primed or hot else Color("c77dff")
+		)
+	elif (
+		(a.state == Rig.State.DOWNED or b.state == Rig.State.DOWNED)
+		and dist < game.link_range() * 1.5
+	):
 		var n := int(dist / 10.0)
 		for i in n:
 			if i % 2 == 0:
 				var p0 := a.position.lerp(b.position, float(i) / n)
 				var p1 := a.position.lerp(b.position, float(i + 1) / n)
-				draw_line(p0, p1, Color(1, 0.35, 0.35, 0.5), 1.5)
+				bt.line(p0, p1, Color(1, 0.35, 0.35, 0.5), 1.5)
 
 	# Pings.
-	for key in game.pings:
-		var pg: Dictionary = game.pings[key]
-		var pos: Vector2 = pg["pos"]
-		var col: Color = pg["color"]
-		var life: float = pg["t"]
+	for key: String in game.pings:
+		var pg := game.pings[key]
+		var pos := pg.pos
+		var col := pg.color
+		var life := pg.t
 		for k in 2:
 			var r := fmod(t * 40.0 + k * 20.0, 40.0)
 			var c := col
 			c.a = (1.0 - r / 40.0) * clampf(life, 0.0, 1.0)
-			draw_arc(pos, r + 6.0, 0, TAU, 32, c, 2.0)
-		draw_string(font, pos + Vector2(-80, -30), "%s: %s" % [key, pg["text"]],
-			HORIZONTAL_ALIGNMENT_CENTER, 160, 13, col.lightened(0.3))
+			bt.arc(pos, r + 6.0, 0, TAU, 32, c, 2.0)
+		bt.flush(get_canvas_item())
+		draw_string(
+			font,
+			pos + Vector2(-80, -30),
+			"%s: %s" % [key, pg.text],
+			HORIZONTAL_ALIGNMENT_CENTER,
+			160,
+			13,
+			col.lightened(0.3)
+		)
 
 	# Undermined boulders: wobble on their perch, then drop.
 	for bd in game.boulders:
-		var bp: Vector2 = bd["pos"]
-		if not bd["falling"]:
+		var bp := bd.pos
+		if not bd.falling:
 			var wob := sin(t * 40.0) * 2.0
-			draw_arc(bp + Vector2(wob, 0), 15.0, 0, TAU, 20, Color(1, 0.85, 0.4, 0.7), 2.0)
+			bt.arc(bp + Vector2(wob, 0), 15.0, 0, TAU, 20, Color(1, 0.85, 0.4, 0.7), 2.0)
 		else:
-			draw_circle(bp, 14.0, Color("2a2522"))
-			draw_circle(bp, 12.5, Color("9a928a"))
-			draw_circle(bp + Vector2(-3, -4), 6.0, Color("b5ada5"))
-			draw_circle(bp + Vector2(4, 5), 5.0, Color("7d766f"))
+			bt.circle(bp, 14.0, Color("2a2522"))
+			bt.circle(bp, 12.5, Color("9a928a"))
+			bt.circle(bp + Vector2(-3, -4), 6.0, Color("b5ada5"))
+			bt.circle(bp + Vector2(4, 5), 5.0, Color("7d766f"))
 
 	# Lift pads.
 	for lift in game.lifts:
-		var lc := game.world.cell_center(lift["cell"])
+		var lc := game.world.cell_center(lift.cell)
 		for k in 3:
 			var yy := lc.y - 22.0 - fmod(t * 30.0 + k * 14.0, 42.0)
 			var la := 1.0 - (lc.y - 22.0 - yy) / 42.0
-			draw_polyline(PackedVector2Array([Vector2(lc.x - 7, yy + 5), Vector2(lc.x, yy), Vector2(lc.x + 7, yy + 5)]),
-				Color(0.5, 0.93, 0.6, la * 0.8), 2.0)
-		draw_string(font, lc + Vector2(-50, -70), "LIFT", HORIZONTAL_ALIGNMENT_CENTER, 100, 11, Color(0.5, 0.93, 0.6, 0.8))
+			bt.polyline(
+				PackedVector2Array(
+					[Vector2(lc.x - 7, yy + 5), Vector2(lc.x, yy), Vector2(lc.x + 7, yy + 5)]
+				),
+				Color(0.5, 0.93, 0.6, la * 0.8),
+				2.0
+			)
+		bt.flush(get_canvas_item())
+		draw_string(
+			font,
+			lc + Vector2(-50, -70),
+			"LIFT",
+			HORIZONTAL_ALIGNMENT_CENTER,
+			100,
+			11,
+			Color(0.5, 0.93, 0.6, 0.8)
+		)
 
 	# Gate pads.
 	if game.gate_open():
@@ -140,31 +178,32 @@ func _draw() -> void:
 			var on := game.switch_occupant(p) != null
 			var pcol := Color("80ed99") if on else Color("c77dff")
 			pcol.a = 0.55 + 0.3 * sin(t * 4.0)
-			draw_arc(pc, 14.0 + sin(t * 4.0) * 2.0, 0, TAU, 24, pcol, 2.5)
-			draw_rect(Rect2(pc.x - 12, pc.y - 16 - 60, 24, 60), Color(pcol.r, pcol.g, pcol.b, 0.12))
+			bt.arc(pc, 14.0 + sin(t * 4.0) * 2.0, 0, TAU, 24, pcol, 2.5)
+			bt.rect(Rect2(pc.x - 12, pc.y - 16 - 60, 24, 60), Color(pcol.r, pcol.g, pcol.b, 0.12))
 
 	_draw_motes()
 	_draw_magma()
 
 	# Vault switches glow through the rock.
 	for v in game.world.vaults:
-		if v["open"]:
+		if v.open:
 			continue
 		var occupied := 0
-		for sw in v["switches"]:
+		for sw in v.switches:
 			if game.switch_occupant(sw) != null:
 				occupied += 1
-		for sw in v["switches"]:
+		for sw in v.switches:
 			var c := game.world.cell_center(sw)
 			var on := game.switch_occupant(sw) != null
 			var col := Color("80ed99") if on else Color("72efdd")
 			col.a = 0.5 + 0.3 * sin(t * 3.0)
-			draw_arc(c, 13.0 + sin(t * 3.0) * 2.0, 0, TAU, 24, col, 2.0)
+			bt.arc(c, 13.0 + sin(t * 3.0) * 2.0, 0, TAU, 24, col, 2.0)
 			if occupied == 1 and on:
-				var vc := game.world.vault_center(v)
+				var vc := v.center
 				var line_c := Color("72efdd")
 				line_c.a = 0.35
-				draw_line(c, vc, line_c, 1.5)
+				bt.line(c, vc, line_c, 1.5)
+	bt.flush(get_canvas_item())
 
 
 ## The awakened magma: a glowing sea that climbs the shaft.
@@ -175,35 +214,49 @@ func _draw_magma() -> void:
 	var x0 := -3.0 * World.TILE
 	var x1 := (World.W + 3.0) * World.TILE
 	var bottom := (game.world.h + 4.0) * World.TILE
+	var bt := _batch
 	for i in 6:
-		draw_rect(Rect2(x0, y - 20.0 - i * 22.0, x1 - x0, 22.0), Color(1.0, 0.45, 0.05, 0.16 - i * 0.025))
-	var pts := PackedVector2Array()
+		bt.rect(
+			Rect2(x0, y - 20.0 - i * 22.0, x1 - x0, 22.0), Color(1.0, 0.45, 0.05, 0.16 - i * 0.025)
+		)
 	var crest := PackedVector2Array()
 	var step := 16.0
 	var x := x0
 	while x <= x1:
 		var wy := y + sin(x * 0.03 + t * 3.0) * 4.0 + sin(x * 0.011 - t * 1.7) * 5.0
-		pts.append(Vector2(x, wy))
 		crest.append(Vector2(x, wy))
 		x += step
-	pts.append(Vector2(x1, bottom))
-	pts.append(Vector2(x0, bottom))
-	draw_colored_polygon(pts, Color(0.86, 0.24, 0.02, 0.93))
-	draw_polyline(crest, Color("ffd166"), 4.0)
+	# The body as a strip of quads hanging from the wavy crest.
+	var body := PackedVector2Array()
+	body.resize((crest.size() - 1) * 6)
+	for i in crest.size() - 1:
+		var a := crest[i]
+		var b := crest[i + 1]
+		var k := i * 6
+		body[k] = a
+		body[k + 1] = b
+		body[k + 2] = Vector2(b.x, bottom)
+		body[k + 3] = a
+		body[k + 4] = Vector2(b.x, bottom)
+		body[k + 5] = Vector2(a.x, bottom)
+	bt.triangles(body, Color(0.86, 0.24, 0.02, 0.93))
+	bt.polyline(crest, Color("ffd166"), 4.0)
 	for i in crest.size():
 		crest[i] += Vector2(0, 9)
-	draw_polyline(crest, Color(1.0, 0.6, 0.1, 0.8), 5.0)
+	bt.polyline(crest, Color(1.0, 0.6, 0.1, 0.8), 5.0)
+	bt.flush(get_canvas_item())
+	var dot := TriBatch.dot()
 	for i in 40:
 		var bx := x0 + fposmod(i * 131.7 + t * (8.0 + i % 5), x1 - x0)
 		var by := y + 30.0 + fposmod(i * 71.3, 600.0)
-		draw_circle(Vector2(bx, by), 3.0 + (i % 4), Color(1.0, 0.75, 0.2, 0.5))
+		var r := 3.0 + (i % 4)
+		draw_texture_rect(
+			dot, Rect2(bx - r, by - r, r * 2.0, r * 2.0), false, Color(1.0, 0.75, 0.2, 0.5)
+		)
 
 
 ## Dust drifting through the tunnels (glowing spores in the Hollow). The motes
 ## repeat every MOTE_SPAN pixels of world, so only the blocks in view are drawn.
-const MOTE_SPAN := 512.0
-const MOTES := 26
-
 func _draw_motes() -> void:
 	var w := game.world
 	var spores := w.level > 0
@@ -212,21 +265,40 @@ func _draw_motes() -> void:
 		var half := game.huds[i].size / game.cams[i].zoom * 0.5
 		var c := game.cams[i].get_screen_center_position()
 		for by in range(floori((c.y - half.y) / MOTE_SPAN), floori((c.y + half.y) / MOTE_SPAN) + 1):
-			for bx in range(floori((c.x - half.x) / MOTE_SPAN), floori((c.x + half.x) / MOTE_SPAN) + 1):
+			for bx in range(
+				floori((c.x - half.x) / MOTE_SPAN), floori((c.x + half.x) / MOTE_SPAN) + 1
+			):
 				blocks[Vector2i(bx, by)] = true
+	# Motes are plain rects and dot sprites, which batch natively.
+	_batch.flush(get_canvas_item())
+	var dot := TriBatch.dot()
 	for block: Vector2i in blocks:
 		var origin := Vector2(block) * MOTE_SPAN
 		for i in MOTES:
 			var k := float(i * 37 + block.x * 11 + block.y * 23)
 			var drift := Vector2(sin(k * 0.7) * 5.0, -6.0 - fposmod(k * 1.3, 7.0))
-			var p := origin + Vector2(fposmod(k * 97.31 + t * drift.x + sin(t * 0.6 + k) * 9.0, MOTE_SPAN),
-				fposmod(k * 53.77 + t * drift.y, MOTE_SPAN))
+			var p := (
+				origin
+				+ Vector2(
+					fposmod(k * 97.31 + t * drift.x + sin(t * 0.6 + k) * 9.0, MOTE_SPAN),
+					fposmod(k * 53.77 + t * drift.y, MOTE_SPAN)
+				)
+			)
 			if p.y < 0.0 and not spores:
 				continue
 			if w.get_tile(w.cell_of(p)) != World.AIR:
 				continue
 			var a := 0.2 + 0.2 * sin(t * 1.3 + k)
 			if spores:
-				draw_circle(p, 1.2 + fposmod(k, 1.2), Color(0.55, 1.0, 0.9, a + 0.15))
+				var r := 1.2 + fposmod(k, 1.2)
+				draw_texture_rect(
+					dot,
+					Rect2(p.x - r, p.y - r, r * 2.0, r * 2.0),
+					false,
+					Color(0.55, 1.0, 0.9, a + 0.15)
+				)
 			else:
-				draw_rect(Rect2(p, Vector2(2, 2) if i % 3 == 0 else Vector2(1, 1)), Color(1.0, 0.92, 0.75, a))
+				draw_rect(
+					Rect2(p, Vector2(2, 2) if i % 3 == 0 else Vector2(1, 1)),
+					Color(1.0, 0.92, 0.75, a)
+				)

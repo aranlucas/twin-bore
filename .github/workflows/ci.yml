@@ -35,6 +35,27 @@ jobs:
       - name: Run smoke test
         run: godot --headless --path . --script res://tests/smoke_test.gd
 
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Godot
+        uses: ./.github/actions/setup-godot
+        with:
+          version: ${{ env.GODOT_VERSION }}
+
+      - name: Install gdtoolkit
+        run: pipx install "gdtoolkit==4.5.*"
+
+      - name: Import project
+        run: godot --headless --path . --import
+
+      - name: Lint
+        run: tools/lint.sh
+
   release-please:
     name: Release Please
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

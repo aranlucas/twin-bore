@@ -101,6 +101,7 @@ To drill sideways, drive into a wall. To drill down, hold down while standing st
 | `scripts/overlay.gd` | Link tether, pings, switch beacons, lift pads, falling boulders, magma and coloured glow (drawn in the world, so both screens see them) |
 | `scripts/hud.gd` | Per-player gauges, lamp-lit darkness shader, team panel, depth map, partner and ping locators, shop UI, Warden health bar, title cards, end screen |
 | `scripts/gate.gd`, `scripts/fx.gd`, `scripts/depot.gd` | The Gate, particles and shock rings, depot building |
+| `scripts/tri_batch.gd` | Batches untextured shapes into one triangle list per `_draw()`, so each layer costs one draw call instead of one per circle, arc or polygon |
 
 All art is drawn in code, so the project has no image assets apart from the icon.
 
@@ -119,3 +120,28 @@ godot --path . --fixed-fps 60 -- --shot=/tmp/out.png --scene=boss
 ```
 
 `--fixed-fps 60` advances the game by exactly one sixtieth of a second per frame, so the staging doesn't depend on how fast the window renders. Scenes are `dig`, `sync`, `surface`, `magma`, `gate`, `arrival`, `hollow`, `boss`, `stun` and `end`. `upgrades`, `upgrades-fly` and `upgrades-shaft` show both rigs close up (in the open, thrusting, or boxed into one tile) with every part at the levels given by `--tiers=A,B` (0 to 5, one per rig). To replay a particular world, pass `-- --seed=N` to the game or to the test.
+
+## Performance
+
+The frame-time benchmark needs a window, since a headless run doesn't render:
+
+```sh
+godot --path . --script res://tests/bench.gd -- --frames=600
+```
+
+It stages six scenes (`surface`, `deep_dig`, `particles`, `magma`, `hollow`, `warden`) and prints the mean and 95th-percentile frame time, the time spent in physics, in `_process` and `_draw`, and in render submission, plus draw calls per frame. Add `--only=NAME` to run one scene, or `--hide=hud,dark,overlay,rigs,backdrop,tiles,fx` to see what a layer costs.
+
+Both viewports share one World2D, so everything in the world is drawn twice a frame. The drawing code keeps the draw-call count low:
+
+- Shapes go through `TriBatch` instead of `draw_circle`, `draw_arc` or `draw_polygon`, each of which is a draw call of its own.
+- Plain `draw_rect` and same-texture `draw_texture_rect` calls already batch, so particles and spores use those.
+- Nodes only call `queue_redraw()` when something they draw has changed.
+
+## Lint
+
+```sh
+tools/lint.sh        # check
+tools/lint.sh --fix  # reformat with gdformat first
+```
+
+Needs gdtoolkit 4.5 (`pip install "gdtoolkit==4.5.*"`). The script runs `gdformat --check` and `gdlint`, then parses every script with Godot's warnings turned into errors. project.godot turns on the strict typing warnings (untyped declarations, unsafe property and method access, unsafe casts and call arguments, missing `await`). Two stay off: `inferred_declaration`, because `:=` is the house style, and `return_value_discarded`, because it would force throwaway variables.

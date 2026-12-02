@@ -11,17 +11,19 @@ const PHASES := 3
 const PHASE_HP := 260.0
 const STUN_TIME := 9.0
 const RADIUS := 38.0
-const HOVER := 132.0 # px above the floor while shielded
+const HOVER := 132.0  # px above the floor while shielded
 const BEAM_DAMAGE := 45.0
 const WAVE_DAMAGE := 35.0
 const BUMP_DAMAGE := 20.0
 const BLAST_DAMAGE := 60.0
-const RAM_DPS := 14.0 # times sqrt(drill power), per rig
+const RAM_DPS := 14.0  # times sqrt(drill power), per rig
 const WAVE_SPEED := 340.0
-const SLEEP_AFTER := 6.0 # seconds with nobody in the hall before it resets
-const ATTACK_EVERY := [3.2, 2.7, 2.2]
-const PHASE_COLOR := [Color("2dd4bf"), Color("fbbf24"), Color("f43f5e")]
-const PAIRS := [[0, 3], [1, 2], [0, 2], [1, 3], [0, 1], [2, 3]]
+const SLEEP_AFTER := 6.0  # seconds with nobody in the hall before it resets
+const ATTACK_EVERY: Array[float] = [3.2, 2.7, 2.2]
+const PHASE_COLOR: Array[Color] = [Color("2dd4bf"), Color("fbbf24"), Color("f43f5e")]
+const PAIRS: Array[Vector2i] = [
+	Vector2i(0, 3), Vector2i(1, 2), Vector2i(0, 2), Vector2i(1, 3), Vector2i(0, 1), Vector2i(2, 3)
+]
 
 var game: Game
 var state := S.DORMANT
@@ -29,10 +31,8 @@ var phase := 0
 var hp := PHASE_HP
 ## The two floor switches that must be held right now.
 var active: Array[Vector2i] = []
-## {x, t (warning time left), fire (firing time left), hit}
-var beams: Array[Dictionary] = []
-## {x, dir, hit}
-var waves: Array[Dictionary] = []
+var beams: Array[Beam] = []
+var waves: Array[Wave] = []
 var attack_t := 2.5
 var attack_n := 0
 var slam_t := 0.0
@@ -41,7 +41,8 @@ var hold_t := 0.0
 var idle_t := 0.0
 var die_t := 0.0
 var anim := 0.0
-var bump_cd := {}
+## rig → seconds before its shield bump can hurt again
+var bump_cd: Dictionary[Rig, float] = {}
 var floor_y := 0.0
 var left_x := 0.0
 var right_x := 0.0
@@ -49,12 +50,37 @@ var home := Vector2.ZERO
 
 var _pair := -1
 var _rng := RandomNumberGenerator.new()
+var _batch := TriBatch.new()
+
+
+## A floor-to-ceiling beam: a warning stripe first, then it fires.
+class Beam:
+	var x: float
+	var t: float  ## warning time left
+	var fire: float  ## firing time left
+	var hit: Array[Rig] = []
+
+	func _init(p_x: float, warn: float, p_fire: float) -> void:
+		x = p_x
+		t = warn
+		fire = p_fire
+
+
+## A shockwave rolling along the floor after a slam.
+class Wave:
+	var x: float
+	var dir: float
+	var hit: Array[Rig] = []
+
+	func _init(p_x: float, p_dir: float) -> void:
+		x = p_x
+		dir = p_dir
 
 
 func _ready() -> void:
 	z_index = 12
-	var rect: Rect2i = game.world.arena["rect"]
-	floor_y = float(int(game.world.arena["floor"]) * World.TILE)
+	var rect := game.world.arena_rect
+	floor_y = float(game.world.arena_floor * World.TILE)
 	left_x = float(rect.position.x * World.TILE)
 	right_x = float(rect.end.x * World.TILE)
 	home = Vector2((left_x + right_x) * 0.5, floor_y - HOVER)
@@ -92,8 +118,8 @@ func wake() -> void:
 
 func _physics_process(dt: float) -> void:
 	anim += dt
-	for key in bump_cd.keys():
-		bump_cd[key] = maxf(float(bump_cd[key]) - dt, 0.0)
+	for r: Rig in bump_cd.keys():
+		bump_cd[r] = maxf(bump_cd[r] - dt, 0.0)
 	if game.frozen():
 		queue_redraw()
 		return
@@ -138,6 +164,7 @@ func _physics_process(dt: float) -> void:
 
 # --- movement & attacks -----------------------------------------------------------
 
+
 func _hover(dt: float) -> void:
 	var targets := fighters()
 	var tx := home.x
@@ -145,7 +172,9 @@ func _hover(dt: float) -> void:
 		tx = 0.0
 		for r in targets:
 			tx += r.position.x / targets.size()
-	position.x = move_toward(position.x, clampf(tx, left_x + 90.0, right_x - 90.0), (50.0 + 22.0 * phase) * dt)
+	position.x = move_toward(
+		position.x, clampf(tx, left_x + 90.0, right_x - 90.0), (50.0 + 22.0 * phase) * dt
+	)
 	var ty := home.y + sin(anim * 1.5) * 10.0
 	if slam_t > 0.0:
 		ty = floor_y - 96.0
@@ -156,8 +185,8 @@ func _attacks(dt: float) -> void:
 	if slam_t > 0.0:
 		slam_t -= dt
 		if slam_t <= 0.0:
-			for dir in [-1.0, 1.0]:
-				waves.append({"x": position.x, "dir": dir, "hit": {}})
+			for dir: float in [-1.0, 1.0]:
+				waves.append(Wave.new(position.x, dir))
 			game.shake(position, 10.0)
 			game.fx.burst(Vector2(position.x, floor_y), color(), 24, 240.0)
 		return
@@ -178,27 +207,36 @@ func _beam_volley() -> void:
 	for r in fighters():
 		xs.append(game.world.cell_center(game.world.cell_of(r.position)).x)
 	for i in phase + 1:
-		xs.append(floorf(_rng.randf_range(left_x, right_x - 1.0) / World.TILE) * World.TILE + World.TILE * 0.5)
+		xs.append(
+			(
+				floorf(_rng.randf_range(left_x, right_x - 1.0) / World.TILE) * World.TILE
+				+ World.TILE * 0.5
+			)
+		)
 	for x in xs:
-		beams.append({"x": x, "t": 1.0 - 0.1 * phase, "fire": 0.35, "hit": {}})
+		beams.append(Beam.new(x, 1.0 - 0.1 * phase, 0.35))
 
 
 func _update_beams(dt: float) -> void:
 	var i := 0
 	while i < beams.size():
-		var b: Dictionary = beams[i]
-		if b["t"] > 0.0:
-			b["t"] -= dt
-			if b["t"] <= 0.0:
-				game.shake(Vector2(b["x"], floor_y), 4.0)
+		var b := beams[i]
+		if b.t > 0.0:
+			b.t -= dt
+			if b.t <= 0.0:
+				game.shake(Vector2(b.x, floor_y), 4.0)
 		else:
-			b["fire"] -= dt
+			b.fire -= dt
 			for r in game.rigs:
-				if r.state != Rig.State.DOWNED and game.world.in_arena(r.position) \
-						and absf(r.position.x - float(b["x"])) < 18.0 and not b["hit"].has(r.label):
-					b["hit"][r.label] = true
+				if (
+					r.state != Rig.State.DOWNED
+					and game.world.in_arena(r.position)
+					and absf(r.position.x - b.x) < 18.0
+					and not b.hit.has(r)
+				):
+					b.hit.append(r)
 					r.damage(BEAM_DAMAGE, "Warden beam!")
-		if b["t"] <= 0.0 and b["fire"] <= 0.0:
+		if b.t <= 0.0 and b.fire <= 0.0:
 			beams.remove_at(i)
 		else:
 			i += 1
@@ -207,14 +245,18 @@ func _update_beams(dt: float) -> void:
 func _update_waves(dt: float) -> void:
 	var i := 0
 	while i < waves.size():
-		var w: Dictionary = waves[i]
-		w["x"] += float(w["dir"]) * WAVE_SPEED * dt
+		var w := waves[i]
+		w.x += w.dir * WAVE_SPEED * dt
 		for r in game.rigs:
-			if r.state != Rig.State.DOWNED and r.position.y > floor_y - 30.0 \
-					and absf(r.position.x - float(w["x"])) < 16.0 and not w["hit"].has(r.label):
-				w["hit"][r.label] = true
+			if (
+				r.state != Rig.State.DOWNED
+				and r.position.y > floor_y - 30.0
+				and absf(r.position.x - w.x) < 16.0
+				and not w.hit.has(r)
+			):
+				w.hit.append(r)
 				r.damage(WAVE_DAMAGE, "Shockwave! Thrust over it.")
-		if w["x"] < left_x or w["x"] > right_x:
+		if w.x < left_x or w.x > right_x:
 			waves.remove_at(i)
 		else:
 			i += 1
@@ -223,8 +265,8 @@ func _update_waves(dt: float) -> void:
 ## Touching the shield burns and throws the rig clear.
 func _bump() -> void:
 	for r in fighters():
-		if r.position.distance_to(position) < RADIUS + 20.0 and float(bump_cd.get(r.label, 0.0)) <= 0.0:
-			bump_cd[r.label] = 1.0
+		if r.position.distance_to(position) < RADIUS + 20.0 and bump_cd.get(r, 0.0) <= 0.0:
+			bump_cd[r] = 1.0
 			r.damage(BUMP_DAMAGE, "The shield burns!")
 			r.velocity = (r.position - position).normalized() * 340.0
 			game.fx.burst(r.position, color(), 10, 180.0)
@@ -265,7 +307,7 @@ func _ram(dt: float) -> void:
 			game.shake(position, 2.0)
 
 
-func blast_hit(origin: Vector2, owner: Rig) -> void:
+func blast_hit(origin: Vector2, by: Rig) -> void:
 	if origin.distance_to(position) > RADIUS + 80.0:
 		return
 	if state == S.STUNNED:
@@ -273,7 +315,7 @@ func blast_hit(origin: Vector2, owner: Rig) -> void:
 		game.fx.text(position + Vector2(0, -50), "-%d" % int(BLAST_DAMAGE), Color("ffd166"))
 		game.fx.burst(position, Color("ffd166"), 20, 260.0)
 	elif state == S.SHIELDED:
-		owner.say("The shield shrugs it off. Hold the lit switches first!", 2.5)
+		by.say("The shield shrugs it off. Hold the lit switches first!", 2.5)
 
 
 func _next_phase() -> void:
@@ -288,7 +330,9 @@ func _next_phase() -> void:
 	hp = PHASE_HP
 	_reshield()
 	game.add_xp(50)
-	game.say_all("Shield %d of %d shattered! It re-forms, angrier.  +50 sync" % [phase, PHASES], 3.5)
+	game.say_all(
+		"Shield %d of %d shattered! It re-forms, angrier.  +50 sync" % [phase, PHASES], 3.5
+	)
 
 
 func _reshield() -> void:
@@ -303,12 +347,12 @@ func _reshield() -> void:
 
 
 func _pick_switches() -> void:
-	var all: Array = game.world.arena["switches"]
+	var all := game.world.arena_switches
 	var pick := _rng.randi_range(0, PAIRS.size() - 1)
 	if pick == _pair:
 		pick = (pick + 1) % PAIRS.size()
 	_pair = pick
-	active = [all[PAIRS[pick][0]], all[PAIRS[pick][1]]]
+	active = [all[PAIRS[pick].x], all[PAIRS[pick].y]]
 
 
 ## With nobody left standing in the hall, the Warden powers down and mends
@@ -333,54 +377,74 @@ func _check_idle(dt: float) -> void:
 
 # --- drawing ---------------------------------------------------------------------
 
+
 func _draw() -> void:
 	var col := color()
 	var w := game.world
+	var b := _batch
 	# Hall effects are drawn in world space.
-	draw_set_transform(-position)
+	b.xform = Transform2D(0.0, -position)
 	if state == S.SHIELDED:
 		for sw in active:
 			var c := w.cell_center(sw)
 			var on := game.switch_occupant(sw) != null
 			var sc := Color("80ed99") if on else col
-			draw_rect(Rect2(c.x - 14, c.y - 16 - 150, 28, 150), Color(sc.r, sc.g, sc.b, 0.10 + 0.06 * sin(anim * 5.0)))
-			draw_arc(c + Vector2(0, -16), 16.0 + sin(anim * 5.0) * 3.0, PI, TAU, 16, sc, 3.0)
-			draw_colored_polygon(PackedVector2Array([c + Vector2(-7, -50 + sin(anim * 5.0) * 4.0),
-				c + Vector2(7, -50 + sin(anim * 5.0) * 4.0), c + Vector2(0, -38 + sin(anim * 5.0) * 4.0)]), sc)
-	var top := float((w.arena["rect"] as Rect2i).position.y * World.TILE)
-	for b in beams:
-		var x: float = b["x"]
-		if b["t"] > 0.0:
+			b.rect(
+				Rect2(c.x - 14, c.y - 16 - 150, 28, 150),
+				Color(sc.r, sc.g, sc.b, 0.10 + 0.06 * sin(anim * 5.0))
+			)
+			b.arc(c + Vector2(0, -16), 16.0 + sin(anim * 5.0) * 3.0, PI, TAU, 16, sc, 3.0)
+			b.tri(
+				c + Vector2(-7, -50 + sin(anim * 5.0) * 4.0),
+				c + Vector2(7, -50 + sin(anim * 5.0) * 4.0),
+				c + Vector2(0, -38 + sin(anim * 5.0) * 4.0),
+				sc
+			)
+	var top := float(w.arena_rect.position.y * World.TILE)
+	for beam in beams:
+		var x := beam.x
+		if beam.t > 0.0:
 			var a := 0.25 + 0.35 * absf(sin(anim * 22.0))
-			draw_rect(Rect2(x - 15, top, 30, floor_y - top), Color(1, 0.2, 0.25, a * 0.35))
-			draw_line(Vector2(x, top), Vector2(x, floor_y), Color(1, 0.3, 0.3, a), 2.0)
+			b.rect(Rect2(x - 15, top, 30, floor_y - top), Color(1, 0.2, 0.25, a * 0.35))
+			b.line(Vector2(x, top), Vector2(x, floor_y), Color(1, 0.3, 0.3, a), 2.0)
 		else:
-			draw_rect(Rect2(x - 17, top, 34, floor_y - top), Color(col.r, col.g, col.b, 0.55))
-			draw_rect(Rect2(x - 8, top, 16, floor_y - top), Color(1, 1, 1, 0.9))
+			b.rect(Rect2(x - 17, top, 34, floor_y - top), Color(col.r, col.g, col.b, 0.55))
+			b.rect(Rect2(x - 8, top, 16, floor_y - top), Color(1, 1, 1, 0.9))
 	for wv in waves:
-		var x: float = wv["x"]
-		var d: float = wv["dir"]
-		draw_colored_polygon(PackedVector2Array([Vector2(x - d * 26.0, floor_y), Vector2(x, floor_y - 26.0),
-			Vector2(x + d * 8.0, floor_y)]), Color(col.r, col.g, col.b, 0.85))
-		draw_colored_polygon(PackedVector2Array([Vector2(x - d * 12.0, floor_y), Vector2(x, floor_y - 14.0),
-			Vector2(x + d * 4.0, floor_y)]), Color(1, 1, 1, 0.9))
-	draw_set_transform(Vector2.ZERO)
+		var x := wv.x
+		var d := wv.dir
+		b.tri(
+			Vector2(x - d * 26.0, floor_y),
+			Vector2(x, floor_y - 26.0),
+			Vector2(x + d * 8.0, floor_y),
+			Color(col.r, col.g, col.b, 0.85)
+		)
+		b.tri(
+			Vector2(x - d * 12.0, floor_y),
+			Vector2(x, floor_y - 14.0),
+			Vector2(x + d * 4.0, floor_y),
+			Color(1, 1, 1, 0.9)
+		)
+	b.xform = Transform2D.IDENTITY
 
 	if state == S.DEAD:
 		_draw_body(Color("23232e"), Color("15151c"), col.darkened(0.7), false)
+		b.flush(get_canvas_item())
 		return
 	var jitter := Vector2.ZERO
 	if state == S.DYING or state == S.STUNNED:
 		jitter = Vector2(randf_range(-2, 2), randf_range(-2, 2))
-	draw_set_transform(jitter)
+	b.xform = Transform2D(0.0, jitter)
 
 	if state == S.SHIELDED:
-		draw_circle(Vector2.ZERO, RADIUS + 16.0, Color(col.r, col.g, col.b, 0.10))
+		b.circle(Vector2.ZERO, RADIUS + 16.0, Color(col.r, col.g, col.b, 0.10))
 		for i in 3:
 			var a0 := anim * 1.4 + i * TAU / 3.0
-			draw_arc(Vector2.ZERO, RADIUS + 16.0, a0, a0 + 1.5, 16, Color(col.r, col.g, col.b, 0.85), 3.0)
+			b.arc(
+				Vector2.ZERO, RADIUS + 16.0, a0, a0 + 1.5, 16, Color(col.r, col.g, col.b, 0.85), 3.0
+			)
 		if slam_t > 0.0:
-			draw_arc(Vector2.ZERO, RADIUS + 24.0, 0.3, PI - 0.3, 16, Color(1, 1, 1, 0.8), 4.0)
+			b.arc(Vector2.ZERO, RADIUS + 24.0, 0.3, PI - 0.3, 16, Color(1, 1, 1, 0.8), 4.0)
 
 	var shell := Color("3d405b")
 	var plate := Color("2b2d42")
@@ -389,27 +453,51 @@ func _draw() -> void:
 	_draw_body(shell, plate, col, state != S.DORMANT)
 
 	if state == S.STUNNED:
-		draw_arc(Vector2.ZERO, RADIUS + 10.0, -PI / 2, -PI / 2 + TAU * stun_t / STUN_TIME, 32, Color("ffd166"), 3.0)
-		draw_string(ThemeDB.fallback_font, Vector2(-60, -RADIUS - 20), "RAM IT!", HORIZONTAL_ALIGNMENT_CENTER,
-			120, 16, Color("ffd166"))
-	draw_set_transform(Vector2.ZERO)
+		b.arc(
+			Vector2.ZERO,
+			RADIUS + 10.0,
+			-PI / 2,
+			-PI / 2 + TAU * stun_t / STUN_TIME,
+			32,
+			Color("ffd166"),
+			3.0
+		)
+		b.flush(get_canvas_item())
+		draw_set_transform(jitter)
+		draw_string(
+			ThemeDB.fallback_font,
+			Vector2(-60, -RADIUS - 20),
+			"RAM IT!",
+			HORIZONTAL_ALIGNMENT_CENTER,
+			120,
+			16,
+			Color("ffd166")
+		)
+		draw_set_transform(Vector2.ZERO)
+	b.xform = Transform2D.IDENTITY
+	b.flush(get_canvas_item())
 
 
 func _draw_body(shell: Color, plate: Color, col: Color, alive: bool) -> void:
+	var b := _batch
 	var pts := PackedVector2Array()
 	for i in 8:
 		pts.append(Vector2.from_angle(i * TAU / 8.0 + PI / 8.0) * RADIUS)
-	draw_colored_polygon(pts, shell)
+	b.convex(pts, shell)
 	pts.append(pts[0])
-	draw_polyline(pts, plate.darkened(0.4), 3.0)
+	b.polyline(pts, plate.darkened(0.4), 3.0)
 	# Rotating fins.
 	for i in 4:
 		var a := (anim * 0.8 if alive else 0.4) + i * TAU / 4.0
 		var d := Vector2.from_angle(a)
-		draw_colored_polygon(PackedVector2Array([d * (RADIUS - 6.0) + d.orthogonal() * 7.0,
-			d * (RADIUS + 12.0), d * (RADIUS - 6.0) - d.orthogonal() * 7.0]), plate)
-	draw_circle(Vector2.ZERO, 24.0, plate)
-	draw_arc(Vector2.ZERO, 24.0, 0, TAU, 24, col.darkened(0.3), 2.0)
+		b.tri(
+			d * (RADIUS - 6.0) + d.orthogonal() * 7.0,
+			d * (RADIUS + 12.0),
+			d * (RADIUS - 6.0) - d.orthogonal() * 7.0,
+			plate
+		)
+	b.circle(Vector2.ZERO, 24.0, plate)
+	b.arc(Vector2.ZERO, 24.0, 0, TAU, 24, col.darkened(0.3), 2.0)
 	# The eye follows the nearest rig.
 	if alive and state != S.STUNNED:
 		var look := Vector2.DOWN
@@ -419,18 +507,18 @@ func _draw_body(shell: Color, plate: Color, col: Color, alive: bool) -> void:
 			if d < best:
 				best = d
 				look = (r.position - position).normalized()
-		draw_circle(Vector2.ZERO, 14.0, Color("f8f9fa"))
-		draw_circle(look * 6.0, 7.0, col)
-		draw_circle(look * 7.0, 3.0, Color("0b0a0f"))
+		b.circle(Vector2.ZERO, 14.0, Color("f8f9fa"))
+		b.circle(look * 6.0, 7.0, col)
+		b.circle(look * 7.0, 3.0, Color("0b0a0f"))
 	elif alive:
-		draw_circle(Vector2.ZERO, 14.0, Color("6c757d") if fmod(anim, 0.3) < 0.15 else Color("adb5bd"))
-		draw_line(Vector2(-8, -8), Vector2(8, 8), Color("212529"), 3.0)
-		draw_line(Vector2(-8, 8), Vector2(8, -8), Color("212529"), 3.0)
+		b.circle(Vector2.ZERO, 14.0, Color("6c757d") if fmod(anim, 0.3) < 0.15 else Color("adb5bd"))
+		b.line(Vector2(-8, -8), Vector2(8, 8), Color("212529"), 3.0)
+		b.line(Vector2(-8, 8), Vector2(8, -8), Color("212529"), 3.0)
 	else:
-		draw_line(Vector2(-12, 0), Vector2(12, 0), col.darkened(0.2), 3.0)
+		b.line(Vector2(-12, 0), Vector2(12, 0), col.darkened(0.2), 3.0)
 	# One pip per shield still standing.
 	for i in PHASES:
 		var p := Vector2(-14.0 + i * 14.0, RADIUS - 9.0)
-		draw_circle(p, 4.0, plate.darkened(0.5))
+		b.circle(p, 4.0, plate.darkened(0.5))
 		if alive and i >= phase:
-			draw_circle(p, 2.8, PHASE_COLOR[i])
+			b.circle(p, 2.8, PHASE_COLOR[i])
