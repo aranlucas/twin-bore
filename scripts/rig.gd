@@ -579,9 +579,18 @@ func _draw() -> void:
 
 	# Headlamp beam.
 	if not downed:
-		var reach: float = 46.0 + 14.0 * levels["lamp"]
-		draw_colored_polygon(PackedVector2Array([Vector2(8 * f, -6), Vector2((8 + reach) * f, -6 - reach * 0.32),
-			Vector2((8 + reach) * f, -6 + reach * 0.32)]), Color(1.0, 0.95, 0.7, 0.07))
+		# A beam that fades out along its length, with a brighter core.
+		var reach: float = 56.0 + 16.0 * levels["lamp"]
+		var src := Vector2(9 * f, -6)
+		var far := Color(1.0, 0.95, 0.7, 0.0)
+		for k in [[1.0, 0.36, 0.13], [0.7, 0.16, 0.16]]:
+			var r2: float = reach * float(k[0])
+			var spread: float = r2 * float(k[1])
+			var near := Color(1.0, 0.95, 0.7, float(k[2]))
+			draw_polygon(PackedVector2Array([src + Vector2(0, -2), src + Vector2(r2 * f, -spread),
+				src + Vector2(r2 * f, spread), src + Vector2(0, 2)]), PackedColorArray([near, far, far, near]))
+		draw_circle(src, 2.5, Color(1.0, 0.97, 0.8, 0.9))
+		draw_circle(src, 5.0, Color(1.0, 0.95, 0.7, 0.18))
 
 	if thrusting and state == State.NORMAL:
 		var fl: float = 8.0 + sin(anim * 45.0) * 3.0 + 2.0 * levels["thruster"]

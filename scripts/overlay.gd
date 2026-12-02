@@ -143,6 +143,7 @@ func _draw() -> void:
 			draw_arc(pc, 14.0 + sin(t * 4.0) * 2.0, 0, TAU, 24, pcol, 2.5)
 			draw_rect(Rect2(pc.x - 12, pc.y - 16 - 60, 24, 60), Color(pcol.r, pcol.g, pcol.b, 0.12))
 
+	_draw_motes()
 	_draw_magma()
 
 	# Vault switches glow through the rock.
@@ -196,3 +197,36 @@ func _draw_magma() -> void:
 		var bx := x0 + fposmod(i * 131.7 + t * (8.0 + i % 5), x1 - x0)
 		var by := y + 30.0 + fposmod(i * 71.3, 600.0)
 		draw_circle(Vector2(bx, by), 3.0 + (i % 4), Color(1.0, 0.75, 0.2, 0.5))
+
+
+## Dust drifting through the tunnels (glowing spores in the Hollow). The motes
+## repeat every MOTE_SPAN pixels of world, so only the blocks in view are drawn.
+const MOTE_SPAN := 512.0
+const MOTES := 26
+
+func _draw_motes() -> void:
+	var w := game.world
+	var spores := w.level > 0
+	var blocks := {}
+	for i in game.cams.size():
+		var half := game.huds[i].size / game.cams[i].zoom * 0.5
+		var c := game.cams[i].get_screen_center_position()
+		for by in range(floori((c.y - half.y) / MOTE_SPAN), floori((c.y + half.y) / MOTE_SPAN) + 1):
+			for bx in range(floori((c.x - half.x) / MOTE_SPAN), floori((c.x + half.x) / MOTE_SPAN) + 1):
+				blocks[Vector2i(bx, by)] = true
+	for block: Vector2i in blocks:
+		var origin := Vector2(block) * MOTE_SPAN
+		for i in MOTES:
+			var k := float(i * 37 + block.x * 11 + block.y * 23)
+			var drift := Vector2(sin(k * 0.7) * 5.0, -6.0 - fposmod(k * 1.3, 7.0))
+			var p := origin + Vector2(fposmod(k * 97.31 + t * drift.x + sin(t * 0.6 + k) * 9.0, MOTE_SPAN),
+				fposmod(k * 53.77 + t * drift.y, MOTE_SPAN))
+			if p.y < 0.0 and not spores:
+				continue
+			if w.get_tile(w.cell_of(p)) != World.AIR:
+				continue
+			var a := 0.2 + 0.2 * sin(t * 1.3 + k)
+			if spores:
+				draw_circle(p, 1.2 + fposmod(k, 1.2), Color(0.55, 1.0, 0.9, a + 0.15))
+			else:
+				draw_rect(Rect2(p, Vector2(2, 2) if i % 3 == 0 else Vector2(1, 1)), Color(1.0, 0.92, 0.75, a))

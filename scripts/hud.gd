@@ -190,6 +190,7 @@ func _draw() -> void:
 
 func _draw_gauges() -> void:
 	_panel(Rect2(10, 10, 236, 142))
+	draw_rect(Rect2(10, 18, 3, 126), rig.body_color) # this player's colour down the edge
 	_text(Vector2(22, 34), rig.label, 20, rig.body_color.lightened(0.25))
 	_text(Vector2(62, 33), "Depth %d m" % game.depth_m(rig.position), 15, Color.WHITE)
 	if rig.position.y / World.TILE >= game.world.heat_row and not rig.heat_shield:
@@ -349,8 +350,7 @@ func _draw_end(sz: Vector2) -> void:
 	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.02, 0.02, 0.05, 0.72 * a))
 	var w := minf(sz.x - 40.0, 460.0)
 	var r := Rect2(sz.x * 0.5 - w * 0.5, sz.y * 0.5 - 190, w, 380)
-	_panel(r, 0.9 * a)
-	draw_rect(r, Color(1, 0.84, 0.4, a), false, 2.0)
+	_panel(r, 0.9 * a, Color(1, 0.84, 0.4, a))
 	var y := r.position.y
 	_center_text(y + 44, "THE WARDEN IS BROKEN", 26, Color(1, 0.84, 0.4, a))
 	_center_text(y + 68, "The heart of the planet is yours.", 13, Color(1, 1, 1, a))
@@ -420,8 +420,7 @@ func _draw_menu(sz: Vector2) -> void:
 	var w := 360.0
 	var h := 70.0 + items.size() * 25.0
 	var r := Rect2(sz.x * 0.5 - w * 0.5, sz.y * 0.5 - h * 0.5 + 40, w, h)
-	_panel(r, 0.9)
-	draw_rect(r, rig.body_color, false, 2.0)
+	_panel(r, 0.9, rig.body_color)
 	_text(r.position + Vector2(16, 28), "DEPOT  (%s)" % rig.label, 18, Color("ffd166"))
 	_text(r.position + Vector2(w - 120, 28), "$" + Game.fmt(game.bank), 16, Color("ffd166"))
 	for i in items.size():
@@ -453,9 +452,21 @@ func _draw_menu(sz: Vector2) -> void:
 	_text(Vector2(r.position.x + 16, r.end.y - 8), keys, 12, Color("adb5bd"))
 
 
-func _panel(r: Rect2, alpha := 0.55) -> void:
-	draw_rect(r, Color(0.04, 0.04, 0.07, alpha))
-	draw_rect(r, Color(1, 1, 1, 0.08 * alpha), false, 1.0)
+## A dark plate with clipped corners, a lit top edge and an optional border.
+func _panel(r: Rect2, alpha := 0.55, border := Color(1, 1, 1, 0.1)) -> void:
+	var k := minf(6.0, minf(r.size.x, r.size.y) / 3.0)
+	var a := r.position
+	var b := r.end
+	var pts := PackedVector2Array([Vector2(a.x + k, a.y), Vector2(b.x - k, a.y), Vector2(b.x, a.y + k),
+		Vector2(b.x, b.y - k), Vector2(b.x - k, b.y), Vector2(a.x + k, b.y), Vector2(a.x, b.y - k),
+		Vector2(a.x, a.y + k)])
+	draw_colored_polygon(pts, Color(0.04, 0.04, 0.07, alpha))
+	draw_rect(Rect2(a.x + k, a.y + 1, r.size.x - 2.0 * k, minf(14.0, r.size.y * 0.3)), Color(1, 1, 1, 0.035 * alpha))
+	pts.append(pts[0])
+	var edge := border
+	edge.a *= minf(alpha * 1.6, 1.0)
+	draw_polyline(pts, edge, 2.0 if border.a > 0.5 else 1.0)
+	draw_line(Vector2(a.x + k, a.y + 0.5), Vector2(b.x - k, a.y + 0.5), Color(1, 1, 1, 0.22 * alpha), 1.0)
 
 
 func _bar(r: Rect2, ratio: float, col: Color, label: String, blink: bool) -> void:

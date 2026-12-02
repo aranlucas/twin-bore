@@ -128,6 +128,8 @@ var grid := PackedByteArray()
 var host := PackedByteArray()
 var tilemap: TileMapLayer
 var features: TileMapLayer
+## Contact shadows on the back wall of open cells, where they meet rock.
+var shadows: TileMapLayer
 var backdrop: Node2D
 var wall_tex: ImageTexture
 ## Each: {x0, y0 (interior top-left), switches: [Vector2i, Vector2i] (switch tiles), open, seen,
@@ -149,8 +151,12 @@ func _init() -> void:
 	backdrop.draw.connect(_draw_backdrop)
 	add_child(backdrop)
 	wall_tex = _build_wall_texture()
+	var ts := _build_tileset()
+	shadows = TileMapLayer.new()
+	shadows.tile_set = ts
+	add_child(shadows)
 	tilemap = TileMapLayer.new()
-	tilemap.tile_set = _build_tileset()
+	tilemap.tile_set = ts
 	add_child(tilemap)
 	features = TileMapLayer.new()
 	features.tile_set = tilemap.tile_set
@@ -364,6 +370,7 @@ func generate(seed_val: int, lvl := 0) -> void:
 
 	tilemap.clear()
 	features.clear()
+	shadows.clear()
 	for y in h:
 		for x in W:
 			_refresh(Vector2i(x, y))
@@ -478,7 +485,16 @@ func _refresh(c: Vector2i) -> void:
 	if t == AIR:
 		tilemap.erase_cell(c)
 		features.erase_cell(c)
+		var solid := 0
+		for i in 4:
+			if get_tile(c + _DIRS[i]) != AIR:
+				solid |= 1 << i
+		if solid == 0:
+			shadows.erase_cell(c)
+		else:
+			shadows.set_cell(c, 2, Vector2i(solid, 0))
 		return
+	shadows.erase_cell(c)
 	var mask := 0
 	for i in 4:
 		if get_tile(c + _DIRS[i]) == AIR:
@@ -531,6 +547,28 @@ func _build_tileset() -> TileSet:
 		if is_embedded(t):
 			for v in VARIANTS:
 				feat_atlas.create_tile(Vector2i(t, v))
+	# Source 2: contact shadows for open cells, one per mask of solid neighbours
+	# (1 up, 2 right, 4 down, 8 left). Rock overhead casts the deepest shadow.
+	var shade := Image.create(TILE * 16, TILE, false, Image.FORMAT_RGBA8)
+	var depth := [13.0, 9.0, 7.0, 9.0]
+	var strength := [0.55, 0.38, 0.3, 0.38]
+	for mask in range(1, 16):
+		for y in TILE:
+			for x in TILE:
+				var dist := [float(y), float(TILE - 1 - x), float(TILE - 1 - y), float(x)]
+				var a := 0.0
+				for i in 4:
+					if mask & (1 << i) != 0 and dist[i] < depth[i]:
+						var f: float = 1.0 - dist[i] / depth[i]
+						a = maxf(a, f * f * strength[i])
+				if a > 0.0:
+					shade.set_pixel(mask * TILE + x, y, Color(0.0, 0.0, 0.02, a))
+	var shade_atlas := TileSetAtlasSource.new()
+	shade_atlas.texture = ImageTexture.create_from_image(shade)
+	shade_atlas.texture_region_size = Vector2i(TILE, TILE)
+	ts.add_source(shade_atlas, 2)
+	for mask in range(1, 16):
+		shade_atlas.create_tile(Vector2i(mask, 0))
 	return ts
 
 
@@ -855,8 +893,9 @@ func _build_wall_texture() -> ImageTexture:
 					var px := posmod(bx + dx, s)
 					var py := posmod(by + dy, s)
 					var c := img.get_pixel(px, py)
+					# A faint rim only: hard rings read as a repeating pattern.
 					var edge := dx * dx + dy * dy > (br - 1) * (br - 1)
-					img.set_pixel(px, py, c.darkened(0.25) if edge else (c.lightened(amt) if amt > 0.0 else c.darkened(-amt)))
+					img.set_pixel(px, py, c.darkened(0.06) if edge else (c.lightened(amt) if amt > 0.0 else c.darkened(-amt)))
 	return ImageTexture.create_from_image(img)
 
 
