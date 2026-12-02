@@ -26,20 +26,20 @@ const CORE_LIFT := 0.55 # thrust multiplier while hauling the core alone
 
 const ICE_GRIP := 130.0 # ground acceleration on ice (900 on rock)
 
-const TIER_COST := [0, 250, 1000, 3500, 10000, 30000]
+const TIER_COST: Array[int] = [0, 250, 1000, 3500, 10000, 30000]
 ## Deepest team row needed before each tier can be bought (index = new level).
 ## Rows count through both levels, so Mk6 unlocks 30 rows into the Hollow.
-const TIER_DEPTH := [0, 0, 50, 150, 250, 390]
+const TIER_DEPTH: Array[int] = [0, 0, 50, 150, 250, 390]
 const MAX_LEVEL := 5
-const DRILL_TINT := [Color("adb5bd"), Color("cd9a5b"), Color("ffd166"), Color("7ae7ff"),
+const DRILL_TINT: Array[Color] = [Color("adb5bd"), Color("cd9a5b"), Color("ffd166"), Color("7ae7ff"),
 	Color("c59bff"), Color("fff3d6")]
-const UPGRADE_ORDER := ["drill", "tank", "cargo", "hull", "thruster", "lamp"]
-const UPGRADE_LABEL := {"drill": "Drill", "tank": "Fuel tank", "cargo": "Cargo bay",
+const UPGRADE_ORDER: Array[String] = ["drill", "tank", "cargo", "hull", "thruster", "lamp"]
+const UPGRADE_LABEL: Dictionary[String, String] = {"drill": "Drill", "tank": "Fuel tank", "cargo": "Cargo bay",
 	"hull": "Hull plating", "thruster": "Thrusters", "lamp": "Lamp"}
-const UPGRADE_VALUES := {
+const UPGRADE_VALUES: Dictionary[String, Array] = {
 	"drill": [1.0, 1.5, 2.2, 3.2, 4.6, 6.4],
 	"tank": [100.0, 150.0, 220.0, 320.0, 460.0, 640.0],
-	"cargo": [8, 14, 22, 32, 46, 64],
+	"cargo": [8.0, 14.0, 22.0, 32.0, 46.0, 64.0],
 	"hull": [100.0, 150.0, 220.0, 320.0, 460.0, 640.0],
 	"thruster": [1.0, 1.2, 1.4, 1.65, 1.9, 2.15],
 	"lamp": [1.0, 1.3, 1.65, 2.0, 2.5, 3.1],
@@ -62,7 +62,7 @@ var on_floor := false
 var blocked_side := 0
 var facing := 1
 var state := State.NORMAL
-var levels := {"drill": 0, "tank": 0, "cargo": 0, "hull": 0, "thruster": 0, "lamp": 0}
+var levels: Dictionary[String, int] = {"drill": 0, "tank": 0, "cargo": 0, "hull": 0, "thruster": 0, "lamp": 0}
 var fuel := 100.0
 var hull := 100.0
 var cargo: Array[int] = []
@@ -95,7 +95,8 @@ var _batch := TriBatch.new()
 
 
 func stat(key: String) -> float:
-	return float(UPGRADE_VALUES[key][levels[key]])
+	var v: float = UPGRADE_VALUES[key][levels[key]]
+	return v
 
 func max_fuel() -> float: return stat("tank")
 func max_hull() -> float: return stat("hull")
@@ -542,7 +543,7 @@ func tow() -> void:
 	state = State.NORMAL
 	var fee := mini(game.bank, 120)
 	game.bank -= fee
-	game.stats["tows"] += 1
+	game.stats.tows += 1
 	fuel = maxf(fuel, max_fuel() * 0.4)
 	hull = maxf(hull, max_hull() * 0.5)
 	say("Towed to the depot. Fee $%d%s" % [fee, ", cargo lost." if lost > 0 else "."], 3.0)
@@ -582,21 +583,22 @@ func _draw() -> void:
 	# Headlamp beam.
 	if not downed:
 		# A beam that fades out along its length, with a brighter core.
-		var reach: float = 56.0 + 16.0 * levels["lamp"]
+		var reach := 56.0 + 16.0 * levels["lamp"]
 		var src := Vector2(9 * f, -6)
 		var far := Color(1.0, 0.95, 0.7, 0.0)
-		for k in [[1.0, 0.36, 0.13], [0.7, 0.16, 0.16]]:
-			var r2: float = reach * float(k[0])
-			var spread: float = r2 * float(k[1])
-			var near := Color(1.0, 0.95, 0.7, float(k[2]))
+		# (length, spread, opacity) for the wide beam, then its core.
+		for k: Vector3 in [Vector3(1.0, 0.36, 0.13), Vector3(0.7, 0.16, 0.16)]:
+			var r2 := reach * k.x
+			var spread := r2 * k.y
+			var near := Color(1.0, 0.95, 0.7, k.z)
 			b.convex_shaded(PackedVector2Array([src + Vector2(0, -2), src + Vector2(r2 * f, -spread),
 				src + Vector2(r2 * f, spread), src + Vector2(0, 2)]), PackedColorArray([near, far, far, near]))
 		b.circle(src, 2.5, Color(1.0, 0.97, 0.8, 0.9))
 		b.circle(src, 5.0, Color(1.0, 0.95, 0.7, 0.18))
 
 	if thrusting and state == State.NORMAL:
-		var fl: float = 8.0 + sin(anim * 45.0) * 3.0 + 2.0 * levels["thruster"]
-		for sx in [-8.0, 8.0]:
+		var fl := 8.0 + sin(anim * 45.0) * 3.0 + 2.0 * levels["thruster"]
+		for sx: float in [-8.0, 8.0]:
 			b.tri(Vector2(sx - 5, 12), Vector2(sx + 5, 12), Vector2(sx, 12 + fl + 5), Color(1.0, 0.45, 0.1, 0.55))
 			b.tri(Vector2(sx - 4, 12), Vector2(sx + 4, 12), Vector2(sx, 12 + fl + 2), Color("ff9f1c"))
 			b.tri(Vector2(sx - 2, 12), Vector2(sx + 2, 12), Vector2(sx, 12 + fl * 0.6), Color("fff3b0"))
@@ -626,7 +628,7 @@ func _draw() -> void:
 		b.line(Vector2(lx, 13), Vector2(lx + 2, 13), Color("6c757d"), 1.0)
 
 	# Fuel tank on the back grows with tank upgrades.
-	var tank_h: float = 7.0 + 1.5 * levels["tank"]
+	var tank_h := 7.0 + 1.5 * levels["tank"]
 	var tank_x := -16.0 if f > 0.0 else 12.0
 	b.rect(Rect2(tank_x, 4.0 - tank_h, 4, tank_h), Color("6c757d") if not downed else Color("3a3d40"))
 	b.rect(Rect2(tank_x, 4.0 - tank_h, 4, 2), Color("adb5bd") if not downed else Color("3a3d40"))
@@ -638,10 +640,10 @@ func _draw() -> void:
 	b.rect(Rect2(-11, -10, 22, 3), lite)
 	b.rect(Rect2(-12, 1, 24, 5), dark)
 	b.polyline(hull_poly, dark.darkened(0.3), 1.5)
-	for rx in [-9.0, 9.0]:
+	for rx: float in [-9.0, 9.0]:
 		b.rect(Rect2(rx - 0.5, 3, 1.5, 1.5), lite)
 	# Hull plating upgrades add armour bands.
-	for i in int(levels["hull"]):
+	for i in levels["hull"]:
 		b.line(Vector2(-11 + i * 4.5, -1), Vector2(-9 + i * 4.5, -1), Color("dee2e6"), 1.5)
 	# Cabin window.
 	var win := Rect2(-5 + f * 2, -9, 9, 7)
@@ -689,8 +691,8 @@ func _draw() -> void:
 
 func _draw_drill(base: Vector2, dir: Vector2, spin: float) -> void:
 	var perp := Vector2(-dir.y, dir.x)
-	var tint: Color = DRILL_TINT[levels["drill"]]
-	var tip: Vector2 = base + dir * (11.0 + levels["drill"])
+	var tint := DRILL_TINT[levels["drill"]]
+	var tip := base + dir * (11.0 + levels["drill"])
 	_batch.tri(base + perp * 6.0, base - perp * 6.0, tip, tint)
 	_batch.tri(base + perp * 6.0, base + perp * 1.0, tip, tint.lightened(0.35))
 	for k in 3:

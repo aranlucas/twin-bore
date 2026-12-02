@@ -10,14 +10,15 @@ var p2: Rig
 
 
 func _initialize() -> void:
-	game = load("res://main.tscn").instantiate()
+	var scene: PackedScene = load("res://main.tscn")
+	game = scene.instantiate()
 	# A fixed world keeps the run repeatable; `-- --seed=N` tries another one.
 	game.fixed_seed = 20261201
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--seed="):
 			game.fixed_seed = a.substr(7).to_int()
 	root.add_child(game)
-	_run()
+	_run.call_deferred()
 
 
 func check(cond: bool, label: String) -> void:
@@ -256,13 +257,13 @@ func _run() -> void:
 	p1.state = Rig.State.NORMAL
 	place(p2, Vector2i(30, 20))
 	game.sync_level = 4 # no Twin Payday bonus for this check
-	game.contract = {"ore": World.RUSTITE, "need": 2, "have": 0, "reward": 500}
+	game.contract = Game.Contract.new(World.RUSTITE, 2, 500)
 	p1.cargo.assign([World.GLIMMER, World.RUSTITE, World.RUSTITE])
 	var bank0 := game.bank
 	await frames(60)
 	check(p1.at_depot, "P1 is detected on the depot pad")
 	check(game.bank == bank0 + 300 + 500, "ore sells and the filled order pays its reward")
-	check(int(game.contract["have"]) == 0 and game.contracts_done == 1, "a new order is posted")
+	check(game.contract.have == 0 and game.contracts_done == 1, "a new order is posted")
 	check(p1.earned == 800, "earnings are tracked per player")
 
 	game.bank = 50000
@@ -283,19 +284,19 @@ func _run() -> void:
 	check(p1.state == Rig.State.NORMAL, "left closes the menu")
 
 	# --- twin vault & core finale ---------------------------------------------------
-	var v: Dictionary = world.vaults[0]
-	var sws: Array = v["switches"]
+	var v := world.vaults[0]
+	var sws := v.switches
 	place(p1, sws[0] + Vector2i.UP)
 	await frames(20)
-	check(not v["open"], "one rig on a switch doesn't open the vault")
+	check(not v.open, "one rig on a switch doesn't open the vault")
 	world.set_tile(sws[1], World.SWITCH)
 	p2.position = world.cell_center(sws[1] + Vector2i.UP)
 	p2.velocity = Vector2.ZERO
 	await frames(20)
-	check(v["open"] and world.get_tile(Vector2i(int(v["x0"]) - 1, int(v["y0"]))) == World.AIR,
+	check(v.open and world.get_tile(Vector2i(v.x0 - 1, v.y0)) == World.AIR,
 		"both rigs on the switches open the vault")
 
-	var lift: Vector2i = v["lift"]
+	var lift := v.lift
 	check(game.lifts.size() == 1 and world.get_tile(lift) == World.LIFT, "an opened vault becomes a lift station")
 
 	# The vault floor stays, so a rig can drive in from the side and drill the treasure.
@@ -327,7 +328,7 @@ func _run() -> void:
 	check(p1.at_depot and p1.cargo.is_empty(), "the lift carries the rig and its cargo up to the depot")
 	await tap("p1_action")
 	await tap("p1_up")
-	check(str(game.menu_items(p1)[p1.menu_index]["id"]) == "lift:0", "the depot menu lists the lift")
+	check(game.menu_items(p1)[p1.menu_index].id == "lift:0", "the depot menu lists the lift")
 	await tap("p1_action")
 	await frames(5)
 	check(world.cell_of(p1.position) == lift + Vector2i.UP and p1.state == Rig.State.NORMAL,
@@ -435,19 +436,20 @@ func _run() -> void:
 		await physics_frame
 		if game.level == 1 and game.transition == 0.0:
 			break
-	check(game.level == 1 and world.level == 1 and world.h == World.LEVELS[1]["h"],
+	check(game.level == 1 and world.level == 1 and world.h == int(World.LEVELS[1]["h"]),
 		"both rigs on the Gate pads descend into the Hollow")
 	check(game.deepest_row >= 360 and game.lifts.is_empty() and not game.gate_open(),
 		"the Hollow starts fresh, below the Crust's depth")
-	check(int(game.contract["ore"]) == World.FROSTGLASS, "depot orders switch to the Hollow's ore")
+	check(game.contract.ore == World.FROSTGLASS, "depot orders switch to the Hollow's ore")
 	await frames(60)
 	check(p1.on_floor and p2.on_floor and p1.fuel > p1.max_fuel() * 0.95, "rigs arrive patched up")
 
-	for key in p1.levels:
+	for key: String in p1.levels:
 		p1.levels[key] = 4
-	check(str(game.menu_items(p1)[2]["lock"]) != "", "Mk6 parts are locked on arrival")
+	check(game.menu_items(p1)[2].lock != "", "Mk6 parts are locked on arrival")
 	game.deepest_row = Rig.TIER_DEPTH[5]
-	check(str(game.menu_items(p1)[2]["lock"]) == "" and int(game.menu_items(p1)[2]["cost"]) == Rig.TIER_COST[5],
+	var mk6 := game.menu_items(p1)[2]
+	check(mk6.lock == "" and mk6.cost == Rig.TIER_COST[5],
 		"Mk6 parts unlock deeper in the Hollow")
 
 	place(p1, Vector2i(20, 40))
@@ -478,20 +480,19 @@ func _run() -> void:
 
 	# --- the Warden ----------------------------------------------------------------------
 	var wd := game.warden
-	var arena_gate: Dictionary = world.vaults[world.vaults.size() - 1]
-	check(wd != null and wd.state == Warden.S.DORMANT and arena_gate["kind"] == "arena",
+	var arena_gate := world.vaults[world.vaults.size() - 1]
+	check(wd != null and wd.state == Warden.S.DORMANT and arena_gate.arena,
 		"the Warden sleeps in its hall at the bottom of the Hollow")
-	var gsw: Array = arena_gate["switches"]
+	var gsw := arena_gate.switches
 	p1.position = world.cell_center(gsw[0] + Vector2i.UP)
 	p2.position = world.cell_center(gsw[1] + Vector2i.UP)
 	p1.velocity = Vector2.ZERO
 	p2.velocity = Vector2.ZERO
 	await frames(20)
-	check(arena_gate["open"] and game.lifts.size() == 1, "both rigs open the Warden's gate, with a lift station")
+	check(arena_gate.open and game.lifts.size() == 1, "both rigs open the Warden's gate, with a lift station")
 
-	var floor_row: int = world.arena["floor"]
-	var fsw: Array = world.arena["switches"]
-	for r in [p1, p2]:
+	var floor_row := world.arena_floor
+	for r: Rig in [p1, p2]:
 		r.hull = r.max_hull()
 		r.fuel = r.max_fuel()
 		r.state = Rig.State.NORMAL
@@ -503,11 +504,11 @@ func _run() -> void:
 
 	wd.attack_t = 99.0
 	wd.beams.clear()
-	wd.beams.append({"x": p1.position.x, "t": 0.05, "fire": 0.35, "hit": {}})
+	wd.beams.append(Warden.Beam.new(p1.position.x, 0.05, 0.35))
 	await frames(20)
 	check(p1.hull < p1.max_hull(), "a Warden beam hurts a rig in its column")
 	p2.hull = p2.max_hull()
-	wd.waves.append({"x": p2.position.x - 60.0, "dir": 1.0, "hit": {}})
+	wd.waves.append(Warden.Wave.new(p2.position.x - 60.0, 1.0))
 	await frames(20)
 	check(p2.hull < p2.max_hull(), "a shockwave hurts a rig on the floor")
 

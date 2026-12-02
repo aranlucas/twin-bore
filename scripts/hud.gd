@@ -36,7 +36,7 @@ var dark_rect: ColorRect
 var dark_mat: ShaderMaterial
 ## Glowing tiles in view: [[world pos, radius px, strength, tile], ...]. Shared
 ## with the Overlay, which paints their coloured glow.
-var tile_lights: Array = []
+var tile_lights: Array[World.Light] = []
 var _scan_t := 0.0
 ## Shapes for the current layer go into one triangle batch and text is queued,
 ## so the HUD costs a couple of draw calls instead of one per panel, bar and
@@ -113,9 +113,9 @@ func _update_darkness() -> void:
 	if game.warden != null:
 		var wp := to_screen(game.warden.position)
 		arr.append(Vector4(wp.x, wp.y, (320.0 if game.warden.awake() else 150.0) * z, 0.9))
-	for l: Array in tile_lights:
-		var lp := to_screen(l[0])
-		arr.append(Vector4(lp.x, lp.y, float(l[1]) * z, float(l[2])))
+	for l in tile_lights:
+		var lp := to_screen(l.pos)
+		arr.append(Vector4(lp.x, lp.y, l.radius * z, l.strength))
 	var n := mini(arr.size(), MAX_LIGHTS)
 	arr.resize(MAX_LIGHTS)
 	dark_mat.set_shader_parameter("lights", arr)
@@ -223,6 +223,7 @@ func _draw_gauges() -> void:
 	var cx := 118.0
 	for i in mini(rig.cargo.size(), 16):
 		var gem: Color = World.GEM_COLOR[rig.cargo[i]]
+		@warning_ignore("integer_division")
 		var gp := Vector2(cx + (i % 8) * 14 + 5, 96 + (i / 8) * 12)
 		_b.convex(PackedVector2Array([gp + Vector2(0, -5), gp + Vector2(5, 0), gp + Vector2(0, 5),
 			gp + Vector2(-5, 0)]), gem)
@@ -270,10 +271,10 @@ func _draw_team(sz: Vector2) -> void:
 		_bar(cr, game.sync_charge / Game.CHARGE_MAX, Color("ffd166") if full else Color("9d7bd8"), "", full)
 
 	# Depot order.
-	var ore: int = game.contract["ore"]
-	_text(Vector2(x, 121 + y_off), "Order: %d/%d %s" % [int(game.contract["have"]), int(game.contract["need"]),
-		World.NAMES[ore]], 13, World.GEM_COLOR[ore])
-	_text(Vector2(x + 150, 121 + y_off), "+$" + Game.fmt(int(game.contract["reward"])), 13, Color("ffd166"))
+	var order := game.contract
+	_text(Vector2(x, 121 + y_off), "Order: %d/%d %s" % [order.have, order.need,
+		World.NAMES[order.ore]], 13, World.GEM_COLOR[order.ore])
+	_text(Vector2(x + 150, 121 + y_off), "+$" + Game.fmt(order.reward), 13, Color("ffd166"))
 
 	# Friendly rivalry.
 	var a := game.rigs[0]
@@ -284,11 +285,12 @@ func _draw_team(sz: Vector2) -> void:
 
 	# Relics: four sockets, filled as they're found.
 	_text(Vector2(x, 172 + y_off), "Relics", 12, Color("adb5bd"))
-	var ids := Game.RELICS.keys()
-	for i in ids.size():
+	var i := 0
+	for id: String in Game.RELICS:
 		var c := Vector2(x + 62 + i * 22, 167 + y_off)
-		var has := game.has_relic(ids[i])
-		var col: Color = Game.RELICS[ids[i]][2] if has else Color(1, 1, 1, 0.14)
+		i += 1
+		var has := game.has_relic(id)
+		var col: Color = Game.RELICS[id][2] if has else Color(1, 1, 1, 0.14)
 		_b.convex(PackedVector2Array([c + Vector2(0, -8), c + Vector2(7, 0), c + Vector2(0, 8),
 			c + Vector2(-7, 0)]), col)
 		if has:
@@ -306,22 +308,29 @@ func _draw_depth_map(sz: Vector2) -> void:
 	_b.rect(Rect2(x, top, 10, span), Color(1, 1, 1, 0.08))
 	var strata: Array = World.LEVELS[w.level]["strata"]
 	for i in strata.size():
-		var y0 := top + span * float(strata[i][0]) / w.h
-		var y1 := bot if i == strata.size() - 1 else top + span * float(strata[i + 1][0]) / w.h
-		_b.rect(Rect2(x, y0, 10, y1 - y0), Color(World.BASE_COLOR[int(strata[i][1])]).lightened(0.1))
+		var band: Array = strata[i]
+		var from: int = band[0]
+		var tile: int = band[1]
+		var y0 := top + span * float(from) / w.h
+		var y1 := bot
+		if i < strata.size() - 1:
+			var next: Array = strata[i + 1]
+			var next_from: int = next[0]
+			y1 = top + span * float(next_from) / w.h
+		_b.rect(Rect2(x, y0, 10, y1 - y0), World.BASE_COLOR[tile].lightened(0.1))
 	if w.heat_row < w.h:
 		var hy := top + span * float(w.heat_row) / w.h
 		_b.line(Vector2(x - 2, hy), Vector2(x + 12, hy), Color("ff6d00"), 1.0)
 	for v in w.vaults:
-		var vy := top + span * float(v["y0"]) / w.h
+		var vy := top + span * float(v.y0) / w.h
 		var col := Color("72efdd")
-		if v["open"]:
+		if v.open:
 			col = Color("80ed99")
-		elif v["core"]:
+		elif v.core:
 			col = Color("ff9e00")
-		elif v["kind"] == "arena":
+		elif v.arena:
 			col = Color("f43f5e")
-		_b.rect(Rect2(x - 1, vy - 2, 12, 5), col if v["seen"] or v["open"] else Color(1, 1, 1, 0.3))
+		_b.rect(Rect2(x - 1, vy - 2, 12, 5), col if v.seen or v.open else Color(1, 1, 1, 0.3))
 	if game.magma_visible():
 		var my := top + span * clampf(game.magma_y / (w.h * World.TILE), 0.0, 1.0)
 		_b.rect(Rect2(x, my, 10, bot - my), Color(1.0, 0.4, 0.05, 0.85))
@@ -371,16 +380,19 @@ func _draw_end(sz: Vector2) -> void:
 	_center_text(y + 44, "THE WARDEN IS BROKEN", 26, Color(1, 0.84, 0.4, a))
 	_center_text(y + 68, "The heart of the planet is yours.", 13, Color(1, 1, 1, a))
 	_center_text(y + 104, game.rank(), 20, Color(0.78, 0.49, 1.0, a))
-	var t := int(float(game.stats["time"]))
-	var rows := [
-		["Time", "%d:%02d:%02d" % [t / 3600, (t / 60) % 60, t % 60]],
-		["Deepest dig", "%s m" % Game.fmt(game.deepest_row * World.METERS_PER_TILE)],
-		["Team earnings", "$" + Game.fmt(int(game.stats["income"]))],
-		["Depot orders filled", str(game.contracts_done)],
-		["Vaults opened", str(int(game.stats["vaults"]))],
-		["Relics found", "%d / %d" % [game.relics.size(), Game.RELICS.size()]],
-		["Rescues", str(int(game.stats["rescues"]))],
-		["Tows", str(int(game.stats["tows"]))],
+	var st := game.stats
+	var t := int(st.time)
+	@warning_ignore("integer_division")
+	var clock := "%d:%02d:%02d" % [t / 3600, (t / 60) % 60, t % 60]
+	var rows: Array[PackedStringArray] = [
+		PackedStringArray(["Time", clock]),
+		PackedStringArray(["Deepest dig", "%s m" % Game.fmt(game.deepest_row * World.METERS_PER_TILE)]),
+		PackedStringArray(["Team earnings", "$" + Game.fmt(st.income)]),
+		PackedStringArray(["Depot orders filled", str(game.contracts_done)]),
+		PackedStringArray(["Vaults opened", str(st.vaults)]),
+		PackedStringArray(["Relics found", "%d / %d" % [game.relics.size(), Game.RELICS.size()]]),
+		PackedStringArray(["Rescues", str(st.rescues)]),
+		PackedStringArray(["Tows", str(st.tows)]),
 	]
 	for i in rows.size():
 		var ry := y + 138 + i * 22
@@ -390,9 +402,9 @@ func _draw_end(sz: Vector2) -> void:
 	var p2 := game.rigs[1]
 	var lead := "" if p1.earned == p2.earned else (p1.label if p1.earned > p2.earned else p2.label)
 	var ey := y + 138 + rows.size() * 22 + 14
-	for p in [p1, p2]:
+	for p: Rig in [p1, p2]:
 		var px: float = r.position.x + (40.0 if p == p1 else w * 0.5 + 20.0)
-		var c: Color = p.body_color.lightened(0.2)
+		var c := p.body_color.lightened(0.2)
 		c.a = a
 		_text(Vector2(px, ey), "%s  $%s%s" % [p.label, Game.fmt(p.earned), "  top earner" if lead == p.label else ""], 14, c)
 	if game.end_t > 2.5:
@@ -408,8 +420,7 @@ func _draw_locators(sz: Vector2) -> void:
 		txt = "%s DOWN %ds" % [p.label, ceili(p.down_timer)]
 	_edge_marker(sz, p.position, Color("ff595e") if downed else p.body_color, txt, downed)
 	if game.pings.has(p.label):
-		var pg: Dictionary = game.pings[p.label]
-		_edge_marker(sz, pg["pos"], Color("c77dff"), "ping", true)
+		_edge_marker(sz, game.pings[p.label].pos, Color("c77dff"), "ping", true)
 	if game.gate_open():
 		_edge_marker(sz, game.gate.center() + Vector2(0, -60), Color("e0aaff"), "GATE", false)
 
@@ -440,11 +451,11 @@ func _draw_menu(sz: Vector2) -> void:
 	_text(r.position + Vector2(16, 28), "DEPOT  (%s)" % rig.label, 18, Color("ffd166"))
 	_text(r.position + Vector2(w - 120, 28), "$" + Game.fmt(game.bank), 16, Color("ffd166"))
 	for i in items.size():
-		var it: Dictionary = items[i]
-		var id: String = it["id"]
+		var it := items[i]
+		var id := it.id
 		var y := r.position.y + 56 + i * 25
-		var cost: int = it["cost"]
-		var lock: String = it["lock"]
+		var cost := it.cost
+		var lock := it.lock
 		var service := id == "fuel" or id == "hull"
 		var lift := id.begins_with("lift:")
 		var afford := cost >= 0 and cost <= game.bank and lock == ""
@@ -454,7 +465,7 @@ func _draw_menu(sz: Vector2) -> void:
 		var col := Color.WHITE if afford or (service and cost > 0) else Color("8d99ae")
 		if lift:
 			col = Color("80ed99")
-		_text(Vector2(r.position.x + 30, y), str(it["label"]), 15, col)
+		_text(Vector2(r.position.x + 30, y), it.label, 15, col)
 		var cost_s := "--" if cost < 0 else ("full" if cost == 0 and service else "$" + Game.fmt(cost))
 		var cost_c := Color("ffd166") if afford else Color("8d99ae")
 		if lift:

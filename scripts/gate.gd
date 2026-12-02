@@ -36,7 +36,7 @@ func _draw() -> void:
 	var rune := Color("c77dff") if open else Color("5d5670")
 	var b := _batch
 	# Twin pylons.
-	for sx in [-1.0, 1.0]:
+	for sx: float in [-1.0, 1.0]:
 		var x: float = c.x + sx * 78.0
 		var pylon := PackedVector2Array([Vector2(x - 12, 0), Vector2(x - 9, -118), Vector2(x + 9, -118),
 			Vector2(x + 12, 0)])

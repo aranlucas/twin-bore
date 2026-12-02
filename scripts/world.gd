@@ -48,41 +48,42 @@ const LUMEN := 30
 const MOSS := 31
 const TYPE_COUNT := 32
 
-const NAMES := ["Air", "Topsoil", "Dirt", "Clay", "Stone", "Basalt", "Bedrock", "Boulder",
+const NAMES: Array[String] = ["Air", "Topsoil", "Dirt", "Clay", "Stone", "Basalt", "Bedrock", "Boulder",
 	"Plate", "Magma", "Gas pocket", "Vault wall", "Switch", "Rustite", "Bluecap", "Sunstone",
 	"Glimmer", "Verdite", "Heartcore", "Ancient Core", "Frostglass", "Starmetal", "Voidpearl",
 	"Relic", "Lift station", "Frost shale", "Geode rock", "Obsidian", "Ice", "Crumbling rock",
 	"Lumen crystal", "Glowmoss"]
 ## Seconds-ish of drilling at drill power 1.0 (times DIG_BASE). Negative = undrillable.
-const HARDNESS := [0.0, 0.8, 1.0, 1.7, 2.8, 4.2, -1.0, -1.0, -1.0, 1.5, 1.2, -1.0, -1.0,
+const HARDNESS: Array[float] = [0.0, 0.8, 1.0, 1.7, 2.8, 4.2, -1.0, -1.0, -1.0, 1.5, 1.2, -1.0, -1.0,
 	1.3, 1.8, 2.6, 3.4, 4.4, 5.0, 2.0, 5.4, 6.4, 7.4, 2.0, -1.0, 3.6, 5.0, 6.8, 1.6, 0.8,
 	1.2, 2.5]
-const VALUE := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 45, 110, 260, 600, 2000, 0,
+const VALUE: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 45, 110, 260, 600, 2000, 0,
 	900, 2000, 4500, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-const BASE_COLOR := [Color(0, 0, 0, 0), Color("6b4a2b"), Color("6b4a2b"), Color("8a5a3c"),
+const BASE_COLOR: Array[Color] = [Color(0, 0, 0, 0), Color("6b4a2b"), Color("6b4a2b"), Color("8a5a3c"),
 	Color("5f5a58"), Color("3b3845"), Color("1c1a22"), Color("4a4440"), Color("5c6770"),
 	Color("c2410c"), Color("5f5a58"), Color("2b2d42"), Color("343a40"), Color("6b4a2b"),
 	Color("8a5a3c"), Color("5f5a58"), Color("5f5a58"), Color("3b3845"), Color("3b3845"),
 	Color("14121a"), Color("45566e"), Color("4b3f63"), Color("1f1b2b"), Color("2b2d42"),
 	Color("3a4750"), Color("45566e"), Color("4b3f63"), Color("1f1b2b"), Color("8fcbe0"),
 	Color("7d6f66"), Color("4b3f63"), Color("45566e")]
-const GEM_COLOR := [Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0),
+const GEM_COLOR: Array[Color] = [Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0),
 	Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0),
 	Color(0, 0, 0, 0), Color("b5e48c"), Color("72efdd"), Color("72efdd"), Color("e07a3f"),
 	Color("4cc9f0"), Color("ffd60a"), Color("f72585"), Color("80ed99"), Color("ff2e2e"),
 	Color("ff9e00"), Color("a8e8ff"), Color("e6e9f5"), Color("b388ff"), Color("ffd166"),
 	Color("80ed99"), Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0),
 	Color(0, 0, 0, 0), Color("7dffcf"), Color("5eead4")]
-## Tiles that shine in the dark: tile → [light radius in tiles, strength 0..1].
-const GLOW := {MAGMA: [2.6, 0.9], GAS: [1.4, 0.45], SWITCH: [2.2, 0.8], CORE: [3.0, 1.0],
-	LUMEN: [3.2, 0.95], RELIC: [2.2, 0.85], LIFT: [2.4, 0.85], HEARTCORE: [1.4, 0.5],
-	VOIDPEARL: [1.4, 0.5], MOSS: [1.6, 0.5]}
+## Tiles that shine in the dark: tile → (light radius in tiles, strength 0..1).
+const GLOW: Dictionary[int, Vector2] = {MAGMA: Vector2(2.6, 0.9), GAS: Vector2(1.4, 0.45),
+	SWITCH: Vector2(2.2, 0.8), CORE: Vector2(3.0, 1.0), LUMEN: Vector2(3.2, 0.95),
+	RELIC: Vector2(2.2, 0.85), LIFT: Vector2(2.4, 0.85), HEARTCORE: Vector2(1.4, 0.5),
+	VOIDPEARL: Vector2(1.4, 0.5), MOSS: Vector2(1.6, 0.5)}
 
 const HEAT_ROW := 235 # Crust basalt depths: rigs overheat without a heat shield
 ## Per level. Ore bands: [ore, min row, max row, vein count, max vein size].
 ## Veins: [tile, count, min row, max row (negative = rows from the bottom), min size, max size].
 ## Vaults: [interior top row, treasure ore, relic id].
-const LEVELS := [
+const LEVELS: Array[Dictionary] = [
 	{
 		"name": "The Crust", "h": 360, "sky": -24, "heat_row": HEAT_ROW, "row_offset": 0,
 		"top": GRASS, "strata": [[0, DIRT], [45, CLAY], [120, STONE], [230, BASALT]],
@@ -133,17 +134,57 @@ var shadows: TileMapLayer
 var backdrop: Node2D
 var scenery: Node2D
 var wall_tex: ImageTexture
-## Each: {x0, y0 (interior top-left), switches: [Vector2i, Vector2i] (switch tiles), open, seen,
-## core, kind ("vault" | "arena"), walls (cells that open), lift (cell that becomes a lift pad),
-## center (world px)}
-var vaults: Array[Dictionary] = []
+var vaults: Array[Vault] = []
 var core_home := Vector2i(-1, -1)
 ## cell → relic id, for RELIC tiles still in the ground
 var relics := {}
 ## Gate pads on the Crust surface (switch tiles); empty on other levels.
 var gate_pads: Array[Vector2i] = []
-## The Warden's chamber: {rect: Rect2i (interior cells), floor (row), switches: Array[Vector2i]}
-var arena := {}
+## The Warden's chamber (only in the Hollow): its interior cells, floor row and
+## the four shield switches set into that floor.
+var arena_rect := Rect2i()
+var arena_floor := -1
+var arena_switches: Array[Vector2i] = []
+
+
+## A sealed chamber that opens while both rigs stand on its two switches. The
+## Warden's hall has one too: its roof gate ("arena").
+## A glowing tile: where it is, how far its light reaches and how bright it is.
+class Light:
+	var pos: Vector2
+	var radius: float
+	var strength: float
+	var tile: int
+
+	func _init(p_pos: Vector2, p_radius: float, p_strength: float, p_tile: int) -> void:
+		pos = p_pos
+		radius = p_radius
+		strength = p_strength
+		tile = p_tile
+
+
+class Vault:
+	var x0: int ## interior top-left cell
+	var y0: int
+	var switches: Array[Vector2i] ## the switch tiles both rigs must stand on
+	var walls: Array[Vector2i] ## cells that open
+	var lift: Vector2i ## becomes a lift pad once open
+	var center: Vector2 ## world px
+	var core: bool ## holds the Ancient Core
+	var arena: bool ## the roof gate of the Warden's hall
+	var open := false
+	var seen := false
+
+	func _init(p_x0: int, p_y0: int, p_switches: Array[Vector2i], p_walls: Array[Vector2i],
+			p_lift: Vector2i, p_center: Vector2, p_core: bool, p_arena: bool) -> void:
+		x0 = p_x0
+		y0 = p_y0
+		switches = p_switches
+		walls = p_walls
+		lift = p_lift
+		center = p_center
+		core = p_core
+		arena = p_arena
 
 
 func _init() -> void:
@@ -187,7 +228,7 @@ func is_solid_cell(c: Vector2i) -> bool:
 
 
 func is_diggable(t: int) -> bool:
-	return float(HARDNESS[t]) > 0.0
+	return HARDNESS[t] > 0.0
 
 
 func is_blastable(t: int) -> bool:
@@ -211,15 +252,20 @@ func is_ground(t: int) -> bool:
 
 
 func hardness(t: int) -> float:
-	return float(HARDNESS[t])
+	return HARDNESS[t]
 
 
+## [ore, min row, max row, vein count, max vein size] for each ore on this level.
 func ore_bands() -> Array:
 	return LEVELS[level]["ore_bands"]
 
 
 func level_name() -> String:
 	return LEVELS[level]["name"]
+
+
+func has_arena() -> bool:
+	return arena_floor >= 0
 
 
 func cell_of(p: Vector2) -> Vector2i:
@@ -246,16 +292,13 @@ func depot_rect() -> Rect2:
 
 
 func in_arena(p: Vector2) -> bool:
-	if arena.is_empty():
-		return false
-	var r: Rect2i = arena["rect"]
-	return r.has_point(cell_of(p))
+	return has_arena() and arena_rect.has_point(cell_of(p))
 
 
 ## Light-emitting cells inside a cell rect, nearest to its centre first:
 ## [[world pos, radius px, strength], ...]. With `ore_glints`, ore counts too.
-func lights_in(rect: Rect2i, ore_glints: bool, limit: int) -> Array:
-	var out: Array = []
+func lights_in(rect: Rect2i, ore_glints: bool, limit: int) -> Array[Light]:
+	var out: Array[Light] = []
 	var y0 := maxi(rect.position.y, 0)
 	var y1 := mini(rect.end.y, h)
 	var x0 := maxi(rect.position.x, 0)
@@ -267,14 +310,14 @@ func lights_in(rect: Rect2i, ore_glints: bool, limit: int) -> Array:
 			if t < MAGMA:
 				continue
 			if GLOW.has(t):
-				var g: Array = GLOW[t]
-				out.append([cell_center(Vector2i(x, y)), float(g[0]) * TILE, float(g[1]), t])
+				var g := GLOW[t]
+				out.append(Light.new(cell_center(Vector2i(x, y)), g.x * TILE, g.y, t))
 			elif ore_glints and is_ore(t):
-				out.append([cell_center(Vector2i(x, y)), 1.3 * TILE, 0.55, t])
+				out.append(Light.new(cell_center(Vector2i(x, y)), 1.3 * TILE, 0.55, t))
 	if out.size() > limit:
 		var mid := Vector2(rect.get_center()) * TILE
-		out.sort_custom(func(a: Array, b: Array) -> bool:
-			return mid.distance_squared_to(a[0]) < mid.distance_squared_to(b[0]))
+		out.sort_custom(func(a: Light, b: Light) -> bool:
+			return mid.distance_squared_to(a.pos) < mid.distance_squared_to(b.pos))
 		out.resize(limit)
 	return out
 
@@ -303,15 +346,17 @@ func generate(seed_val: int, lvl := 0) -> void:
 	var strata: Array = cfg["strata"]
 	var base: int = strata[0][1]
 	var cut: float = cfg["cave_cut"]
-	var b0: float = cfg["boulders"][0]
-	var b1: float = cfg["boulders"][1]
+	var boulders: Array = cfg["boulders"]
+	var b0: float = boulders[0]
+	var b1: float = boulders[1]
 
 	for y in h:
 		for x in W:
 			var d := float(y) + strata_noise.get_noise_2d(x, y) * 28.0
 			var t := base
-			for s in strata:
-				if d > float(s[0]):
+			for s: Array in strata:
+				var from: float = s[0]
+				if d > from:
 					t = s[1]
 			host[y * W + x] = t
 			if y == 0:
@@ -322,19 +367,29 @@ func generate(seed_val: int, lvl := 0) -> void:
 				t = BOULDER
 			grid[y * W + x] = t
 
-	for band in cfg["ore_bands"]:
-		for i in int(band[3]):
+	for band: Array in cfg["ore_bands"]:
+		var ore: int = band[0]
+		var y_min: int = band[1]
+		var y_max: int = band[2]
+		var count: int = band[3]
+		var max_size: int = band[4]
+		for i in count:
 			var vx := rng.randi_range(0, W - 1)
-			var vy := rng.randi_range(int(band[1]), int(band[2]))
-			_vein(rng, int(band[0]), vx, vy, rng.randi_range(1, int(band[4])))
+			var vy := rng.randi_range(y_min, y_max)
+			_vein(rng, ore, vx, vy, rng.randi_range(1, max_size))
 
-	for v in cfg["veins"]:
+	for v: Array in cfg["veins"]:
+		var tile: int = v[0]
+		var count: int = v[1]
+		var y_min: int = v[2]
 		var y_max: int = v[3]
+		var min_size: int = v[4]
+		var max_size: int = v[5]
 		if y_max < 0:
 			y_max += h
-		for i in int(v[1]):
-			_vein(rng, int(v[0]), rng.randi_range(0, W - 1), rng.randi_range(int(v[2]), y_max),
-				rng.randi_range(int(v[4]), int(v[5])))
+		for i in count:
+			_vein(rng, tile, rng.randi_range(0, W - 1), rng.randi_range(y_min, y_max),
+				rng.randi_range(min_size, max_size))
 
 	var lumen: float = cfg["lumen"]
 	if lumen > 0.0:
@@ -350,10 +405,15 @@ func generate(seed_val: int, lvl := 0) -> void:
 	vaults.clear()
 	relics.clear()
 	gate_pads.clear()
-	arena = {}
+	arena_rect = Rect2i()
+	arena_floor = -1
+	arena_switches = []
 	core_home = Vector2i(-1, -1)
-	for plan in cfg["vaults"]:
-		_place_vault(rng, int(plan[0]), int(plan[1]), str(plan[2]), false)
+	for plan: Array in cfg["vaults"]:
+		var top: int = plan[0]
+		var treasure: int = plan[1]
+		var relic: String = plan[2]
+		_place_vault(rng, top, treasure, relic, false)
 	if cfg["finale"] == "core":
 		_place_vault(rng, h - 9, HEARTCORE, "", true)
 	else:
@@ -414,9 +474,8 @@ func _place_vault(rng: RandomNumberGenerator, y0: int, treasure: int, relic: Str
 	for sw in switches:
 		grid[sw.y * W + sw.x] = SWITCH
 		grid[(sw.y - 1) * W + sw.x] = AIR
-	vaults.append({"x0": x0, "y0": y0, "switches": switches, "open": false, "seen": false,
-		"core": with_core, "kind": "vault", "walls": walls, "lift": Vector2i(x0 - 1, y0 + 2),
-		"center": Vector2((x0 + 1.5) * TILE, (y0 + 1.0) * TILE)})
+	vaults.append(Vault.new(x0, y0, switches, walls, Vector2i(x0 - 1, y0 + 2),
+		Vector2((x0 + 1.5) * TILE, (y0 + 1.0) * TILE), with_core, false))
 
 
 ## The Warden's chamber at the bottom of the Hollow: a sealed hall whose roof
@@ -435,7 +494,7 @@ func _place_arena() -> void:
 				t = PLATE
 			grid[y * W + x] = t
 	var floor_switches: Array[Vector2i] = []
-	for x in [12, 19, 28, 35]:
+	for x: int in [12, 19, 28, 35]:
 		grid[floor_row * W + x] = SWITCH
 		floor_switches.append(Vector2i(x, floor_row))
 	var roof := ay0 - 1
@@ -450,24 +509,20 @@ func _place_arena() -> void:
 	var walls: Array[Vector2i] = []
 	for x in range(22, 26):
 		walls.append(Vector2i(x, roof))
-	arena = {"rect": Rect2i(ax0, ay0, ax1 - ax0 + 1, floor_row - ay0), "floor": floor_row,
-		"switches": floor_switches}
-	vaults.append({"x0": 22, "y0": roof, "switches": switches, "open": false, "seen": false,
-		"core": false, "kind": "arena", "walls": walls, "lift": Vector2i(20, roof),
-		"center": Vector2(24.0 * TILE, (roof + 0.5) * TILE)})
+	arena_rect = Rect2i(ax0, ay0, ax1 - ax0 + 1, floor_row - ay0)
+	arena_floor = floor_row
+	arena_switches = floor_switches
+	vaults.append(Vault.new(22, roof, switches, walls, Vector2i(20, roof),
+		Vector2(24.0 * TILE, (roof + 0.5) * TILE), false, true))
 
 
 ## Wall cells of a vault that are still standing.
-func vault_walls(v: Dictionary) -> Array[Vector2i]:
+func vault_walls(v: Vault) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
-	for c: Vector2i in v["walls"]:
+	for c in v.walls:
 		if get_tile(c) == VAULT:
 			out.append(c)
 	return out
-
-
-func vault_center(v: Dictionary) -> Vector2:
-	return v["center"]
 
 
 func _vein(rng: RandomNumberGenerator, t: int, x: int, y: int, size: int) -> void:
@@ -558,16 +613,16 @@ func _build_tileset() -> TileSet:
 	# Source 2: contact shadows for open cells, one per mask of solid neighbours
 	# (1 up, 2 right, 4 down, 8 left). Rock overhead casts the deepest shadow.
 	var shade := Image.create(TILE * 16, TILE, false, Image.FORMAT_RGBA8)
-	var depth := [13.0, 9.0, 7.0, 9.0]
-	var strength := [0.55, 0.38, 0.3, 0.38]
+	var depth: Array[float] = [13.0, 9.0, 7.0, 9.0]
+	var strength: Array[float] = [0.55, 0.38, 0.3, 0.38]
 	for mask in range(1, 16):
 		for y in TILE:
 			for x in TILE:
-				var dist := [float(y), float(TILE - 1 - x), float(TILE - 1 - y), float(x)]
+				var dist: Array[float] = [float(y), float(TILE - 1 - x), float(TILE - 1 - y), float(x)]
 				var a := 0.0
 				for i in 4:
 					if mask & (1 << i) != 0 and dist[i] < depth[i]:
-						var f: float = 1.0 - dist[i] / depth[i]
+						var f := 1.0 - dist[i] / depth[i]
 						a = maxf(a, f * f * strength[i])
 				if a > 0.0:
 					shade.set_pixel(mask * TILE + x, y, Color(0.0, 0.0, 0.02, a))
@@ -588,7 +643,7 @@ func _paint_edges(img: Image, ox: int, oy: int, t: int, mask: int) -> void:
 	var down := mask & 4 != 0
 	var left := mask & 8 != 0
 	var grassy := t == GRASS or t == MOSS
-	var outline: Color = Color(BASE_COLOR[t]).darkened(0.62)
+	var outline := BASE_COLOR[t].darkened(0.62)
 	var n := TILE - 1
 	for i in TILE:
 		if up and not grassy:
@@ -650,6 +705,8 @@ func _line(img: Image, ox: int, oy: int, from: Vector2, to: Vector2, c: Color) -
 		img.set_pixel(ox + clampi(int(p.x), 0, TILE - 1), oy + clampi(int(p.y), 0, TILE - 1), c)
 
 
+# Pixel art works on whole pixels: integer division is intended in the painters below.
+@warning_ignore_start("integer_division")
 func _gem(img: Image, ox: int, oy: int, cx: int, cy: int, r: int, gem: Color) -> void:
 	var rim := gem.darkened(0.65)
 	for dy in range(-r - 1, r + 2):
@@ -671,7 +728,7 @@ func _gem(img: Image, ox: int, oy: int, cx: int, cy: int, r: int, gem: Color) ->
 
 
 func _paint_tile(img: Image, ox: int, oy: int, t: int, rng: RandomNumberGenerator) -> void:
-	var base: Color = BASE_COLOR[t]
+	var base := BASE_COLOR[t]
 	for y in TILE:
 		for x in TILE:
 			var c := base.darkened(rng.randf() * 0.10)
@@ -704,7 +761,7 @@ func _paint_tile(img: Image, ox: int, oy: int, t: int, rng: RandomNumberGenerato
 				var sy := 4 + i * 10 + rng.randi_range(-2, 2)
 				var ph := rng.randf() * TAU
 				for x in TILE:
-					var y := clampi(sy + int(round(sin(x * TAU / TILE + ph) * 1.6)), 0, TILE - 1)
+					var y := clampi(sy + roundi(sin(x * TAU / TILE + ph) * 1.6), 0, TILE - 1)
 					_tint(img, ox + x, oy + y, -0.16)
 					_tint(img, ox + x, oy + mini(y + 1, TILE - 1), 0.07)
 		STONE, SUNSTONE, GLIMMER, GAS:
@@ -774,7 +831,7 @@ func _paint_tile(img: Image, ox: int, oy: int, t: int, rng: RandomNumberGenerato
 						img.set_pixel(ox + x, oy + y, Color("ffc300") if ((x + y) / 4) % 2 == 0 else Color("1b1b1b"))
 					elif y == 6 or y == 19:
 						img.set_pixel(ox + x, oy + y, Color("3b444b"))
-			for p in [Vector2i(4, 10), Vector2i(27, 10), Vector2i(4, 27), Vector2i(27, 27)]:
+			for p: Vector2i in [Vector2i(4, 10), Vector2i(27, 10), Vector2i(4, 27), Vector2i(27, 27)]:
 				img.set_pixel(ox + p.x, oy + p.y, Color("c9d1d9"))
 				img.set_pixel(ox + p.x + 1, oy + p.y + 1, Color("2b2f33"))
 		MAGMA:
@@ -825,7 +882,7 @@ func _paint_tile(img: Image, ox: int, oy: int, t: int, rng: RandomNumberGenerato
 						img.set_pixel(ox + x, oy + y, Color("9d0208"))
 
 	if t == RELIC:
-		var gold: Color = GEM_COLOR[RELIC]
+		var gold := GEM_COLOR[RELIC]
 		_gem(img, ox, oy, 16, 15, 8, gold)
 		_gem(img, ox, oy, 16, 15, 3, Color("fff3b0"))
 		for a in 12:
@@ -861,7 +918,7 @@ func _paint_feature(img: Image, ox: int, oy: int, t: int, rng: RandomNumberGener
 					if dd <= br:
 						img.set_pixel(ox + bx + dx, oy + by + dy, Color("d9ed92") if dd < br - 1 else Color("76c893"))
 	elif t == LUMEN:
-		var lum: Color = GEM_COLOR[LUMEN]
+		var lum := GEM_COLOR[LUMEN]
 		for i in 4:
 			var bx := 6 + i * 6 + rng.randi_range(-1, 1)
 			var top := rng.randi_range(4, 12)
@@ -872,13 +929,14 @@ func _paint_feature(img: Image, ox: int, oy: int, t: int, rng: RandomNumberGener
 					img.set_pixel(ox + clampi(bx + dx, 0, TILE - 1), oy + y, c)
 			img.set_pixel(ox + bx, oy + top, Color.WHITE)
 	elif is_ore(t):
-		var gem: Color = GEM_COLOR[t]
+		var gem := GEM_COLOR[t]
 		var count := 3 + rng.randi_range(0, 2)
 		for i in count:
 			_gem(img, ox, oy, rng.randi_range(7, TILE - 8), rng.randi_range(7, TILE - 8),
 				rng.randi_range(2, 4), gem)
 		if t == HEARTCORE or t == VOIDPEARL:
 			_gem(img, ox, oy, 16, 16, 5, gem)
+@warning_ignore_restore("integer_division")
 
 
 func _build_wall_texture() -> ImageTexture:
@@ -932,10 +990,11 @@ func _draw_backdrop() -> void:
 	var step := 8
 	for y in range(0, h, step):
 		var t: int = strata[0][1]
-		for s in strata:
-			if y >= int(s[0]):
+		for s: Array in strata:
+			var from: int = s[0]
+			if y >= from:
 				t = s[1]
-		var tint: Color = Color(BASE_COLOR[t]).darkened(0.5 + 0.3 * float(y) / h)
+		var tint := BASE_COLOR[t].darkened(0.5 + 0.3 * float(y) / h)
 		backdrop.draw_texture_rect(wall_tex, Rect2(0, y * TILE, wpx, step * TILE), true, tint)
 	backdrop.draw_rect(Rect2(0, 0, wpx, 10), Color(0, 0, 0, 0.35))
 
@@ -983,7 +1042,7 @@ func _draw_sky(batch: TriBatch, wpx: float, top: float, rng: RandomNumberGenerat
 			batch.circle(Vector2.ZERO, rng.randf_range(12, 20), col)
 		batch.xform = Transform2D.IDENTITY
 	# Three ranges of mesas, nearer ones darker.
-	var cols := [Color("8a5d7a"), Color("6d4c63"), Color("4a3550")]
+	var cols: Array[Color] = [Color("8a5d7a"), Color("6d4c63"), Color("4a3550")]
 	for layer in 3:
 		var pts := PackedVector2Array([Vector2(-400, 0)])
 		var x := -400.0
@@ -1001,7 +1060,7 @@ func _draw_sky(batch: TriBatch, wpx: float, top: float, rng: RandomNumberGenerat
 				x += gap
 		pts.append(Vector2(x, 0))
 		batch.polygon(pts, cols[layer])
-		batch.polyline(pts, Color(cols[layer]).lightened(0.16), 2.0)
+		batch.polyline(pts, cols[layer].lightened(0.16), 2.0)
 	# Dead trees and rocks on the far ridge line.
 	for i in 16:
 		var bx := rng.randf_range(-200, wpx + 200)

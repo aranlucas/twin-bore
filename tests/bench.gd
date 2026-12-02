@@ -30,7 +30,8 @@ func _initialize() -> void:
 			hide = a.substr(7)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
-	game = load("res://main.tscn").instantiate()
+	var scene: PackedScene = load("res://main.tscn")
+	game = scene.instantiate()
 	game.fixed_seed = 7
 	root.add_child(game)
 	physics_frame.connect(func() -> void: _t_phys = Time.get_ticks_usec())
@@ -38,7 +39,7 @@ func _initialize() -> void:
 	RenderingServer.frame_pre_draw.connect(_on_pre_draw)
 	RenderingServer.frame_post_draw.connect(func() -> void:
 		_acc_render += Time.get_ticks_usec() - _t_pre)
-	_run()
+	_run.call_deferred()
 
 
 func _on_process_frame() -> void:
@@ -67,7 +68,10 @@ func _run() -> void:
 			"overlay": game.overlay.visible = false
 			"rigs": for r in game.rigs: r.visible = false
 			"backdrop": world.backdrop.visible = false
-			"tiles": world.tilemap.visible = false; world.features.visible = false; world.shadows.visible = false
+			"tiles":
+				world.tilemap.visible = false
+				world.features.visible = false
+				world.shadows.visible = false
 			"fx": game.fx.visible = false
 	print("scenario      mean_ms  p95_ms  physics  process  render  draw_calls")
 	await _scenario("surface", _stage_surface, Callable())
@@ -111,7 +115,7 @@ func _scenario(scenario_name: String, stage: Callable, tick: Callable) -> void:
 	var n := float(frames_per) * 1000.0
 	print("%-12s  %7.3f  %6.3f  %7.3f  %7.3f  %6.3f  %10.0f" % [scenario_name, mean, p95,
 		_acc_phys / n, _acc_proc / n, _acc_render / n, calls / frames_per])
-	for a in ["p1_down", "p2_down", "p1_right", "p2_left"]:
+	for a: StringName in [&"p1_down", &"p2_down", &"p1_right", &"p2_left"]:
 		Input.action_release(a)
 
 
@@ -204,8 +208,8 @@ func _stage_hollow() -> void:
 func _stage_warden() -> void:
 	game.magma_active = false
 	game.magma_y = 1.0e9
-	var r: Rect2i = world.arena["rect"]
-	var floor_row: int = world.arena["floor"]
+	var r := world.arena_rect
+	var floor_row := world.arena_floor
 	_put(p1, Vector2i(r.position.x + 9, floor_row - 1))
 	_put(p2, Vector2i(r.end.x - 10, floor_row - 1))
 	p1.hull = 99999.0

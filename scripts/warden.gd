@@ -19,9 +19,10 @@ const BLAST_DAMAGE := 60.0
 const RAM_DPS := 14.0 # times sqrt(drill power), per rig
 const WAVE_SPEED := 340.0
 const SLEEP_AFTER := 6.0 # seconds with nobody in the hall before it resets
-const ATTACK_EVERY := [3.2, 2.7, 2.2]
-const PHASE_COLOR := [Color("2dd4bf"), Color("fbbf24"), Color("f43f5e")]
-const PAIRS := [[0, 3], [1, 2], [0, 2], [1, 3], [0, 1], [2, 3]]
+const ATTACK_EVERY: Array[float] = [3.2, 2.7, 2.2]
+const PHASE_COLOR: Array[Color] = [Color("2dd4bf"), Color("fbbf24"), Color("f43f5e")]
+const PAIRS: Array[Vector2i] = [Vector2i(0, 3), Vector2i(1, 2), Vector2i(0, 2), Vector2i(1, 3),
+	Vector2i(0, 1), Vector2i(2, 3)]
 
 var game: Game
 var state := S.DORMANT
@@ -29,10 +30,8 @@ var phase := 0
 var hp := PHASE_HP
 ## The two floor switches that must be held right now.
 var active: Array[Vector2i] = []
-## {x, t (warning time left), fire (firing time left), hit}
-var beams: Array[Dictionary] = []
-## {x, dir, hit}
-var waves: Array[Dictionary] = []
+var beams: Array[Beam] = []
+var waves: Array[Wave] = []
 var attack_t := 2.5
 var attack_n := 0
 var slam_t := 0.0
@@ -41,7 +40,8 @@ var hold_t := 0.0
 var idle_t := 0.0
 var die_t := 0.0
 var anim := 0.0
-var bump_cd := {}
+## rig → seconds before its shield bump can hurt again
+var bump_cd: Dictionary[Rig, float] = {}
 var floor_y := 0.0
 var left_x := 0.0
 var right_x := 0.0
@@ -52,10 +52,34 @@ var _rng := RandomNumberGenerator.new()
 var _batch := TriBatch.new()
 
 
+## A floor-to-ceiling beam: a warning stripe first, then it fires.
+class Beam:
+	var x: float
+	var t: float ## warning time left
+	var fire: float ## firing time left
+	var hit: Array[Rig] = []
+
+	func _init(p_x: float, warn: float, p_fire: float) -> void:
+		x = p_x
+		t = warn
+		fire = p_fire
+
+
+## A shockwave rolling along the floor after a slam.
+class Wave:
+	var x: float
+	var dir: float
+	var hit: Array[Rig] = []
+
+	func _init(p_x: float, p_dir: float) -> void:
+		x = p_x
+		dir = p_dir
+
+
 func _ready() -> void:
 	z_index = 12
-	var rect: Rect2i = game.world.arena["rect"]
-	floor_y = float(int(game.world.arena["floor"]) * World.TILE)
+	var rect := game.world.arena_rect
+	floor_y = float(game.world.arena_floor * World.TILE)
 	left_x = float(rect.position.x * World.TILE)
 	right_x = float(rect.end.x * World.TILE)
 	home = Vector2((left_x + right_x) * 0.5, floor_y - HOVER)
@@ -93,8 +117,8 @@ func wake() -> void:
 
 func _physics_process(dt: float) -> void:
 	anim += dt
-	for key in bump_cd.keys():
-		bump_cd[key] = maxf(float(bump_cd[key]) - dt, 0.0)
+	for r: Rig in bump_cd.keys():
+		bump_cd[r] = maxf(bump_cd[r] - dt, 0.0)
 	if game.frozen():
 		queue_redraw()
 		return
@@ -157,8 +181,8 @@ func _attacks(dt: float) -> void:
 	if slam_t > 0.0:
 		slam_t -= dt
 		if slam_t <= 0.0:
-			for dir in [-1.0, 1.0]:
-				waves.append({"x": position.x, "dir": dir, "hit": {}})
+			for dir: float in [-1.0, 1.0]:
+				waves.append(Wave.new(position.x, dir))
 			game.shake(position, 10.0)
 			game.fx.burst(Vector2(position.x, floor_y), color(), 24, 240.0)
 		return
@@ -181,25 +205,25 @@ func _beam_volley() -> void:
 	for i in phase + 1:
 		xs.append(floorf(_rng.randf_range(left_x, right_x - 1.0) / World.TILE) * World.TILE + World.TILE * 0.5)
 	for x in xs:
-		beams.append({"x": x, "t": 1.0 - 0.1 * phase, "fire": 0.35, "hit": {}})
+		beams.append(Beam.new(x, 1.0 - 0.1 * phase, 0.35))
 
 
 func _update_beams(dt: float) -> void:
 	var i := 0
 	while i < beams.size():
-		var b: Dictionary = beams[i]
-		if b["t"] > 0.0:
-			b["t"] -= dt
-			if b["t"] <= 0.0:
-				game.shake(Vector2(b["x"], floor_y), 4.0)
+		var b := beams[i]
+		if b.t > 0.0:
+			b.t -= dt
+			if b.t <= 0.0:
+				game.shake(Vector2(b.x, floor_y), 4.0)
 		else:
-			b["fire"] -= dt
+			b.fire -= dt
 			for r in game.rigs:
 				if r.state != Rig.State.DOWNED and game.world.in_arena(r.position) \
-						and absf(r.position.x - float(b["x"])) < 18.0 and not b["hit"].has(r.label):
-					b["hit"][r.label] = true
+						and absf(r.position.x - b.x) < 18.0 and not b.hit.has(r):
+					b.hit.append(r)
 					r.damage(BEAM_DAMAGE, "Warden beam!")
-		if b["t"] <= 0.0 and b["fire"] <= 0.0:
+		if b.t <= 0.0 and b.fire <= 0.0:
 			beams.remove_at(i)
 		else:
 			i += 1
@@ -208,14 +232,14 @@ func _update_beams(dt: float) -> void:
 func _update_waves(dt: float) -> void:
 	var i := 0
 	while i < waves.size():
-		var w: Dictionary = waves[i]
-		w["x"] += float(w["dir"]) * WAVE_SPEED * dt
+		var w := waves[i]
+		w.x += w.dir * WAVE_SPEED * dt
 		for r in game.rigs:
 			if r.state != Rig.State.DOWNED and r.position.y > floor_y - 30.0 \
-					and absf(r.position.x - float(w["x"])) < 16.0 and not w["hit"].has(r.label):
-				w["hit"][r.label] = true
+					and absf(r.position.x - w.x) < 16.0 and not w.hit.has(r):
+				w.hit.append(r)
 				r.damage(WAVE_DAMAGE, "Shockwave! Thrust over it.")
-		if w["x"] < left_x or w["x"] > right_x:
+		if w.x < left_x or w.x > right_x:
 			waves.remove_at(i)
 		else:
 			i += 1
@@ -224,8 +248,8 @@ func _update_waves(dt: float) -> void:
 ## Touching the shield burns and throws the rig clear.
 func _bump() -> void:
 	for r in fighters():
-		if r.position.distance_to(position) < RADIUS + 20.0 and float(bump_cd.get(r.label, 0.0)) <= 0.0:
-			bump_cd[r.label] = 1.0
+		if r.position.distance_to(position) < RADIUS + 20.0 and bump_cd.get(r, 0.0) <= 0.0:
+			bump_cd[r] = 1.0
 			r.damage(BUMP_DAMAGE, "The shield burns!")
 			r.velocity = (r.position - position).normalized() * 340.0
 			game.fx.burst(r.position, color(), 10, 180.0)
@@ -266,7 +290,7 @@ func _ram(dt: float) -> void:
 			game.shake(position, 2.0)
 
 
-func blast_hit(origin: Vector2, owner: Rig) -> void:
+func blast_hit(origin: Vector2, by: Rig) -> void:
 	if origin.distance_to(position) > RADIUS + 80.0:
 		return
 	if state == S.STUNNED:
@@ -274,7 +298,7 @@ func blast_hit(origin: Vector2, owner: Rig) -> void:
 		game.fx.text(position + Vector2(0, -50), "-%d" % int(BLAST_DAMAGE), Color("ffd166"))
 		game.fx.burst(position, Color("ffd166"), 20, 260.0)
 	elif state == S.SHIELDED:
-		owner.say("The shield shrugs it off. Hold the lit switches first!", 2.5)
+		by.say("The shield shrugs it off. Hold the lit switches first!", 2.5)
 
 
 func _next_phase() -> void:
@@ -304,12 +328,12 @@ func _reshield() -> void:
 
 
 func _pick_switches() -> void:
-	var all: Array = game.world.arena["switches"]
+	var all := game.world.arena_switches
 	var pick := _rng.randi_range(0, PAIRS.size() - 1)
 	if pick == _pair:
 		pick = (pick + 1) % PAIRS.size()
 	_pair = pick
-	active = [all[PAIRS[pick][0]], all[PAIRS[pick][1]]]
+	active = [all[PAIRS[pick].x], all[PAIRS[pick].y]]
 
 
 ## With nobody left standing in the hall, the Warden powers down and mends
@@ -349,10 +373,10 @@ func _draw() -> void:
 			b.arc(c + Vector2(0, -16), 16.0 + sin(anim * 5.0) * 3.0, PI, TAU, 16, sc, 3.0)
 			b.tri(c + Vector2(-7, -50 + sin(anim * 5.0) * 4.0), c + Vector2(7, -50 + sin(anim * 5.0) * 4.0),
 				c + Vector2(0, -38 + sin(anim * 5.0) * 4.0), sc)
-	var top := float((w.arena["rect"] as Rect2i).position.y * World.TILE)
+	var top := float(w.arena_rect.position.y * World.TILE)
 	for beam in beams:
-		var x: float = beam["x"]
-		if beam["t"] > 0.0:
+		var x := beam.x
+		if beam.t > 0.0:
 			var a := 0.25 + 0.35 * absf(sin(anim * 22.0))
 			b.rect(Rect2(x - 15, top, 30, floor_y - top), Color(1, 0.2, 0.25, a * 0.35))
 			b.line(Vector2(x, top), Vector2(x, floor_y), Color(1, 0.3, 0.3, a), 2.0)
@@ -360,8 +384,8 @@ func _draw() -> void:
 			b.rect(Rect2(x - 17, top, 34, floor_y - top), Color(col.r, col.g, col.b, 0.55))
 			b.rect(Rect2(x - 8, top, 16, floor_y - top), Color(1, 1, 1, 0.9))
 	for wv in waves:
-		var x: float = wv["x"]
-		var d: float = wv["dir"]
+		var x := wv.x
+		var d := wv.dir
 		b.tri(Vector2(x - d * 26.0, floor_y), Vector2(x, floor_y - 26.0), Vector2(x + d * 8.0, floor_y),
 			Color(col.r, col.g, col.b, 0.85))
 		b.tri(Vector2(x - d * 12.0, floor_y), Vector2(x, floor_y - 14.0), Vector2(x + d * 4.0, floor_y),

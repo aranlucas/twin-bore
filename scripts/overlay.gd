@@ -44,16 +44,15 @@ func _process(dt: float) -> void:
 func _draw_glow() -> void:
 	var seen := {}
 	for hud in game.huds:
-		for l: Array in hud.tile_lights:
-			var pos: Vector2 = l[0]
+		for l in hud.tile_lights:
+			var pos := l.pos
 			if seen.has(pos):
 				continue
 			seen[pos] = true
-			var tile: int = l[3]
-			var col: Color = World.GEM_COLOR[tile] if tile != World.MAGMA else Color("ff7b00")
+			var col := World.GEM_COLOR[l.tile] if l.tile != World.MAGMA else Color("ff7b00")
 			var pulse := 0.85 + 0.15 * sin(t * 3.0 + pos.x * 0.05 + pos.y * 0.03)
-			col.a = 0.5 * float(l[2]) * pulse
-			var r: float = float(l[1]) * 0.8
+			col.a = 0.5 * l.strength * pulse
+			var r := l.radius * 0.8
 			glow.draw_texture_rect(glow_tex, Rect2(pos - Vector2(r, r), Vector2(r, r) * 2.0), false, col)
 	if game.warden != null and game.warden.awake():
 		var wc := game.warden.color()
@@ -73,7 +72,7 @@ func _draw() -> void:
 	var dist := a.position.distance_to(b.position)
 	if game.linked:
 		var hot := game.bursting()
-		var ready := game.burst_ready()
+		var primed := game.burst_ready()
 		var width := 2.0 + 2.0 * game.sync_charge / Game.CHARGE_MAX + (2.0 if hot else 0.0)
 		var segs := 18
 		var dir := (b.position - a.position)
@@ -84,14 +83,14 @@ func _draw() -> void:
 			var wob := sin(f * PI) * sin(t * 6.0 + f * 9.0) * 4.0
 			var p := a.position + dir * f + perp * wob
 			var c := a.body_color.lerp(b.body_color, f)
-			if hot or (ready and fmod(t, 0.5) < 0.25):
+			if hot or (primed and fmod(t, 0.5) < 0.25):
 				c = Color("ffd166")
 			c.a = 0.55 + 0.25 * sin(t * 4.0)
 			bt.line(prev, p, c, width)
 			prev = p
 		var mid := (a.position + b.position) * 0.5
-		bt.circle(mid, 3.0 + sin(t * 6.0) + (3.0 if ready or hot else 0.0),
-			Color("ffd166") if ready or hot else Color("c77dff"))
+		bt.circle(mid, 3.0 + sin(t * 6.0) + (3.0 if primed or hot else 0.0),
+			Color("ffd166") if primed or hot else Color("c77dff"))
 	elif (a.state == Rig.State.DOWNED or b.state == Rig.State.DOWNED) and dist < game.link_range() * 1.5:
 		var n := int(dist / 10.0)
 		for i in n:
@@ -101,24 +100,24 @@ func _draw() -> void:
 				bt.line(p0, p1, Color(1, 0.35, 0.35, 0.5), 1.5)
 
 	# Pings.
-	for key in game.pings:
-		var pg: Dictionary = game.pings[key]
-		var pos: Vector2 = pg["pos"]
-		var col: Color = pg["color"]
-		var life: float = pg["t"]
+	for key: String in game.pings:
+		var pg := game.pings[key]
+		var pos := pg.pos
+		var col := pg.color
+		var life := pg.t
 		for k in 2:
 			var r := fmod(t * 40.0 + k * 20.0, 40.0)
 			var c := col
 			c.a = (1.0 - r / 40.0) * clampf(life, 0.0, 1.0)
 			bt.arc(pos, r + 6.0, 0, TAU, 32, c, 2.0)
 		bt.flush(get_canvas_item())
-		draw_string(font, pos + Vector2(-80, -30), "%s: %s" % [key, pg["text"]],
+		draw_string(font, pos + Vector2(-80, -30), "%s: %s" % [key, pg.text],
 			HORIZONTAL_ALIGNMENT_CENTER, 160, 13, col.lightened(0.3))
 
 	# Undermined boulders: wobble on their perch, then drop.
 	for bd in game.boulders:
-		var bp: Vector2 = bd["pos"]
-		if not bd["falling"]:
+		var bp := bd.pos
+		if not bd.falling:
 			var wob := sin(t * 40.0) * 2.0
 			bt.arc(bp + Vector2(wob, 0), 15.0, 0, TAU, 20, Color(1, 0.85, 0.4, 0.7), 2.0)
 		else:
@@ -129,7 +128,7 @@ func _draw() -> void:
 
 	# Lift pads.
 	for lift in game.lifts:
-		var lc := game.world.cell_center(lift["cell"])
+		var lc := game.world.cell_center(lift.cell)
 		for k in 3:
 			var yy := lc.y - 22.0 - fmod(t * 30.0 + k * 14.0, 42.0)
 			var la := 1.0 - (lc.y - 22.0 - yy) / 42.0
@@ -153,20 +152,20 @@ func _draw() -> void:
 
 	# Vault switches glow through the rock.
 	for v in game.world.vaults:
-		if v["open"]:
+		if v.open:
 			continue
 		var occupied := 0
-		for sw in v["switches"]:
+		for sw in v.switches:
 			if game.switch_occupant(sw) != null:
 				occupied += 1
-		for sw in v["switches"]:
+		for sw in v.switches:
 			var c := game.world.cell_center(sw)
 			var on := game.switch_occupant(sw) != null
 			var col := Color("80ed99") if on else Color("72efdd")
 			col.a = 0.5 + 0.3 * sin(t * 3.0)
 			bt.arc(c, 13.0 + sin(t * 3.0) * 2.0, 0, TAU, 24, col, 2.0)
 			if occupied == 1 and on:
-				var vc := game.world.vault_center(v)
+				var vc := v.center
 				var line_c := Color("72efdd")
 				line_c.a = 0.35
 				bt.line(c, vc, line_c, 1.5)
