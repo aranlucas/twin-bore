@@ -97,6 +97,9 @@ var level := 0
 var seed_val := 0
 ## Set before the game enters the tree (or pass `-- --seed=N`) to replay a world.
 var fixed_seed := -1
+## Where the run is saved. Set to "" before the game enters the tree to turn
+## saving and loading off (tests, the benchmark and screenshot runs).
+var save_path := SaveGame.PATH
 var relics: Array[String] = []
 ## Lift stops on this level, shallowest first.
 var lifts: Array[Lift] = []
@@ -571,8 +574,7 @@ func _open_vault(v: World.Vault) -> void:
 		fx.burst(world.cell_center(c), Color("72efdd"), 6, 160.0)
 	world.set_tile(v.lift, World.LIFT)
 	world.set_tile(v.lift + Vector2i.UP, World.AIR)
-	lifts.append(Lift.new(v.lift, "%d m" % [(world.row_offset + v.lift.y) * World.METERS_PER_TILE]))
-	lifts.sort_custom(func(a: Lift, b: Lift) -> bool: return a.cell.y < b.cell.y)
+	add_lift(v)
 	fx.ring(v.center, Color("72efdd"), 150.0)
 	shake(v.center, 6.0)
 	stats.vaults += 1
@@ -583,6 +585,11 @@ func _open_vault(v: World.Vault) -> void:
 		say_all("The gate grinds open. Something below is waiting.  Lift station online.", 5.0)
 	else:
 		say_all("Vault opened! Treasure, a relic, and a lift station to the depot.  +40 sync", 4.5)
+
+
+func add_lift(v: World.Vault) -> void:
+	lifts.append(Lift.new(v.lift, "%d m" % [(world.row_offset + v.lift.y) * World.METERS_PER_TILE]))
+	lifts.sort_custom(func(a: Lift, b: Lift) -> bool: return a.cell.y < b.cell.y)
 
 
 # --- sync / link -------------------------------------------------------------------
@@ -1087,21 +1094,35 @@ func descend() -> void:
 
 func _load_level(lvl: int) -> void:
 	level = lvl
-	world.generate(seed_val + lvl * 7919, lvl)
+	world.generate(level_seed(lvl), lvl)
+	reset_level_state()
+	deepest_row = maxi(deepest_row, world.row_offset)
+	for r in rigs:
+		r.arrive(r.spawn_pos)
+	snap_cameras()
+	new_contract()
+	if lvl == 1:
+		show_card("THE HOLLOW", "A buried world under the Crust. Something guards its heart.", 6.0)
+		say_all("The Gate seals behind you. New ore, new parts: Mk6 unlocks deeper down.", 6.0)
+
+
+## Each level's world comes from the run's seed, so a save can rebuild it.
+func level_seed(lvl: int) -> int:
+	return seed_val + lvl * 7919
+
+
+## Clears what belongs to the level just left (or the moment just saved): lifts,
+## boulders, crumbling rock, pings, magma, the Gate's charge and the Warden.
+func reset_level_state() -> void:
 	lifts.clear()
 	boulders.clear()
 	crumbling.clear()
 	pings.clear()
 	magma_active = false
 	magma_y = 1.0e9
+	magma_speed = MAGMA_SPEED
 	gate_charge = 0.0
-	gate.visible = lvl == 0
-	deepest_row = maxi(deepest_row, world.row_offset)
-	for i in rigs.size():
-		var r := rigs[i]
-		r.arrive(r.spawn_pos)
-		cams[i].position = r.position
-		cams[i].reset_smoothing()
+	gate.visible = level == 0
 	_apply_cam_limits()
 	if warden != null:
 		warden.queue_free()
@@ -1110,10 +1131,12 @@ func _load_level(lvl: int) -> void:
 		warden = Warden.new()
 		warden.game = self
 		world.add_child(warden)
-	new_contract()
-	if lvl == 1:
-		show_card("THE HOLLOW", "A buried world under the Crust. Something guards its heart.", 6.0)
-		say_all("The Gate seals behind you. New ore, new parts: Mk6 unlocks deeper down.", 6.0)
+
+
+func snap_cameras() -> void:
+	for i in rigs.size():
+		cams[i].position = rigs[i].position + Vector2(0, -24)
+		cams[i].reset_smoothing()
 
 
 func warden_defeated() -> void:
