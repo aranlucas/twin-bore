@@ -1,19 +1,63 @@
 class_name Overlay
 extends Node2D
-## World-space co-op visuals seen on both screens: the link tether, pings,
-## and vault switch beacons that glow through the rock.
+## World-space visuals seen on both screens: the link tether, pings, vault
+## switch beacons, lift pads, falling boulders, the rising magma, and a soft
+## additive glow around everything that shines.
 
 var game: Game
 var t := 0.0
+var glow: Node2D
+var glow_tex: GradientTexture2D
 
 
 func _ready() -> void:
 	z_index = 15
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.4, Color(1, 1, 1, 0.35))
+	glow_tex = GradientTexture2D.new()
+	glow_tex.gradient = g
+	glow_tex.fill = GradientTexture2D.FILL_RADIAL
+	glow_tex.fill_from = Vector2(0.5, 0.5)
+	glow_tex.fill_to = Vector2(1.0, 0.5)
+	glow_tex.width = 64
+	glow_tex.height = 64
+	glow = Node2D.new()
+	glow.z_as_relative = false
+	glow.z_index = 3 # over the tiles, under the rigs
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	glow.material = mat
+	glow.draw.connect(_draw_glow)
+	add_child(glow)
 
 
 func _process(dt: float) -> void:
 	t += dt
 	queue_redraw()
+	glow.queue_redraw()
+
+
+## Soft light around every glowing tile either player can see.
+func _draw_glow() -> void:
+	var seen := {}
+	for hud in game.huds:
+		for l: Array in hud.tile_lights:
+			var pos: Vector2 = l[0]
+			if seen.has(pos):
+				continue
+			seen[pos] = true
+			var tile: int = l[3]
+			var col: Color = World.GEM_COLOR[tile] if tile != World.MAGMA else Color("ff7b00")
+			var pulse := 0.85 + 0.15 * sin(t * 3.0 + pos.x * 0.05 + pos.y * 0.03)
+			col.a = 0.5 * float(l[2]) * pulse
+			var r: float = float(l[1]) * 0.8
+			glow.draw_texture_rect(glow_tex, Rect2(pos - Vector2(r, r), Vector2(r, r) * 2.0), false, col)
+	if game.warden != null and game.warden.awake():
+		var wc := game.warden.color()
+		wc.a = 0.35
+		glow.draw_texture_rect(glow_tex, Rect2(game.warden.position - Vector2(150, 150), Vector2(300, 300)), false, wc)
 
 
 func _draw() -> void:
@@ -26,6 +70,9 @@ func _draw() -> void:
 	# Link tether.
 	var dist := a.position.distance_to(b.position)
 	if game.linked:
+		var hot := game.bursting()
+		var ready := game.burst_ready()
+		var width := 2.0 + 2.0 * game.sync_charge / Game.CHARGE_MAX + (2.0 if hot else 0.0)
 		var segs := 18
 		var dir := (b.position - a.position)
 		var perp := dir.orthogonal().normalized()
@@ -35,12 +82,14 @@ func _draw() -> void:
 			var wob := sin(f * PI) * sin(t * 6.0 + f * 9.0) * 4.0
 			var p := a.position + dir * f + perp * wob
 			var c := a.body_color.lerp(b.body_color, f)
+			if hot or (ready and fmod(t, 0.5) < 0.25):
+				c = Color("ffd166")
 			c.a = 0.55 + 0.25 * sin(t * 4.0)
-			draw_line(prev, p, c, 2.0)
+			draw_line(prev, p, c, width)
 			prev = p
 		var mid := (a.position + b.position) * 0.5
-		draw_circle(mid, 3.0 + sin(t * 6.0), Color("c77dff"))
-	elif (a.state == Rig.State.DOWNED or b.state == Rig.State.DOWNED) and dist < Game.LINK_RANGE * 1.5:
+		draw_circle(mid, 3.0 + sin(t * 6.0) + (3.0 if ready or hot else 0.0), Color("ffd166") if ready or hot else Color("c77dff"))
+	elif (a.state == Rig.State.DOWNED or b.state == Rig.State.DOWNED) and dist < game.link_range() * 1.5:
 		var n := int(dist / 10.0)
 		for i in n:
 			if i % 2 == 0:
@@ -62,6 +111,40 @@ func _draw() -> void:
 		draw_string(font, pos + Vector2(-80, -30), "%s: %s" % [key, pg["text"]],
 			HORIZONTAL_ALIGNMENT_CENTER, 160, 13, col.lightened(0.3))
 
+	# Undermined boulders: wobble on their perch, then drop.
+	for bd in game.boulders:
+		var bp: Vector2 = bd["pos"]
+		if not bd["falling"]:
+			var wob := sin(t * 40.0) * 2.0
+			draw_arc(bp + Vector2(wob, 0), 15.0, 0, TAU, 20, Color(1, 0.85, 0.4, 0.7), 2.0)
+		else:
+			draw_circle(bp, 14.0, Color("2a2522"))
+			draw_circle(bp, 12.5, Color("9a928a"))
+			draw_circle(bp + Vector2(-3, -4), 6.0, Color("b5ada5"))
+			draw_circle(bp + Vector2(4, 5), 5.0, Color("7d766f"))
+
+	# Lift pads.
+	for lift in game.lifts:
+		var lc := game.world.cell_center(lift["cell"])
+		for k in 3:
+			var yy := lc.y - 22.0 - fmod(t * 30.0 + k * 14.0, 42.0)
+			var la := 1.0 - (lc.y - 22.0 - yy) / 42.0
+			draw_polyline(PackedVector2Array([Vector2(lc.x - 7, yy + 5), Vector2(lc.x, yy), Vector2(lc.x + 7, yy + 5)]),
+				Color(0.5, 0.93, 0.6, la * 0.8), 2.0)
+		draw_string(font, lc + Vector2(-50, -70), "LIFT", HORIZONTAL_ALIGNMENT_CENTER, 100, 11, Color(0.5, 0.93, 0.6, 0.8))
+
+	# Gate pads.
+	if game.gate_open():
+		for p in game.world.gate_pads:
+			var pc := game.world.cell_center(p)
+			var on := game.switch_occupant(p) != null
+			var pcol := Color("80ed99") if on else Color("c77dff")
+			pcol.a = 0.55 + 0.3 * sin(t * 4.0)
+			draw_arc(pc, 14.0 + sin(t * 4.0) * 2.0, 0, TAU, 24, pcol, 2.5)
+			draw_rect(Rect2(pc.x - 12, pc.y - 16 - 60, 24, 60), Color(pcol.r, pcol.g, pcol.b, 0.12))
+
+	_draw_magma()
+
 	# Vault switches glow through the rock.
 	for v in game.world.vaults:
 		if v["open"]:
@@ -81,3 +164,35 @@ func _draw() -> void:
 				var line_c := Color("72efdd")
 				line_c.a = 0.35
 				draw_line(c, vc, line_c, 1.5)
+
+
+## The awakened magma: a glowing sea that climbs the shaft.
+func _draw_magma() -> void:
+	if not game.magma_visible():
+		return
+	var y := game.magma_y
+	var x0 := -3.0 * World.TILE
+	var x1 := (World.W + 3.0) * World.TILE
+	var bottom := (game.world.h + 4.0) * World.TILE
+	for i in 6:
+		draw_rect(Rect2(x0, y - 20.0 - i * 22.0, x1 - x0, 22.0), Color(1.0, 0.45, 0.05, 0.16 - i * 0.025))
+	var pts := PackedVector2Array()
+	var crest := PackedVector2Array()
+	var step := 16.0
+	var x := x0
+	while x <= x1:
+		var wy := y + sin(x * 0.03 + t * 3.0) * 4.0 + sin(x * 0.011 - t * 1.7) * 5.0
+		pts.append(Vector2(x, wy))
+		crest.append(Vector2(x, wy))
+		x += step
+	pts.append(Vector2(x1, bottom))
+	pts.append(Vector2(x0, bottom))
+	draw_colored_polygon(pts, Color(0.86, 0.24, 0.02, 0.93))
+	draw_polyline(crest, Color("ffd166"), 4.0)
+	for i in crest.size():
+		crest[i] += Vector2(0, 9)
+	draw_polyline(crest, Color(1.0, 0.6, 0.1, 0.8), 5.0)
+	for i in 40:
+		var bx := x0 + fposmod(i * 131.7 + t * (8.0 + i % 5), x1 - x0)
+		var by := y + 30.0 + fposmod(i * 71.3, 600.0)
+		draw_circle(Vector2(bx, by), 3.0 + (i % 4), Color(1.0, 0.75, 0.2, 0.5))

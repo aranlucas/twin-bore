@@ -4,7 +4,13 @@
 
 A two-player, same-keyboard co-op mining game made in Godot 4.7.
 
-Drill down through a procedurally generated crust. Haul ore back up to the **DEPOT** pad, sell it into the shared team bank, then spend that money on rig upgrades. Fuel and hull are what keep you alive, and your partner is your safety net. Open the twin vaults on the way down, then bring the **Ancient Core** up from the bottom to win.
+Drill down through a procedurally generated crust. Haul ore back up to the **DEPOT** pad, sell it into the shared team bank, then spend that money on rig upgrades. Fuel and hull are what keep you alive, and your partner is your safety net.
+
+The run has three acts:
+
+1. **The Crust.** Dig 1,400 m down, opening twin vaults for relics and lift stations on the way, and lift the **Ancient Core** out of the bottom vault. That wakes the planet: magma climbs the shaft behind you while you haul the Core to the surface together.
+2. **The Hollow.** The Core powers an old **Gate** on the surface. Both rigs step onto its pads to descend into a second, stranger level of ice, crumbling rock and glowing crystal.
+3. **The Warden.** A machine guards the bottom of the Hollow. Break its three shields together to finish the game and see your run's stats.
 
 ## Run
 
@@ -21,50 +27,73 @@ Drill down through a procedurally generated crust. Haul ore back up to the **DEP
 |------------|----------|----------|
 | Move / dig | `A` `D`, `S` to drill down | `←` `→`, `↓` to drill down |
 | Thrust up  | `W` | `↑` |
-| Blast charge / shop | `F` or `Space` | `/`, `Enter` or numpad `0` |
+| Blast charge / shop / ride a lift | `F` or `Space` | `/`, `Enter` or numpad `0` |
 | Assist: pass cargo / ping (hold: recall) | `G` | `.` or numpad `1` |
+| Sync Burst | both players hold their assist key | |
 
 To drill sideways, drive into a wall. To drill down, hold down while standing still. `-` and `=` zoom both cameras out and in. Esc quits.
 
 ## Playing together
 
-- **Link:** when the rigs are within 6 tiles of each other, a tether connects them. While linked, every tile you drill earns **Sync XP**. Hand-offs, rescues, finished orders and opened vaults earn more. Each Sync level unlocks a team perk, and every perk except Recall works only while you're linked:
+- **Link:** when the rigs are within 6 tiles of each other, a tether connects them. While linked, every tile you drill earns **Sync XP**, and double if your partner finished a tile in the last second and a half (a **tandem** dig). Hand-offs, rescues, finished orders, opened vaults, relics and the Warden's shields earn more. Each Sync level unlocks a team perk, and every perk except Recall works only while you're linked:
 
   | Sync | Perk | Effect |
   |------|------|--------|
   | 1 | Fuel Link | Fuel flows from the fuller tank to the emptier one |
-  | 2 | Tandem Drills | +35% drill speed |
-  | 3 | Slipstream | Thrusting costs 40% less fuel |
-  | 4 | Recall | Hold the assist key to warp to your partner (15 fuel, 20 s cooldown) |
-  | 5 | Twin Payday | +20% on ore sales |
+  | 2 | Sync Burst | Unlocks the Sync charge and its burst (below) |
+  | 3 | Tandem Drills | +35% drill speed |
+  | 4 | Slipstream | Thrusting costs 40% less fuel |
+  | 5 | Recall | Hold the assist key to warp to your partner (15 fuel, 20 s cooldown) |
+  | 6 | Twin Payday | +20% on ore sales |
+  | 7 | Long Tether | The link reaches 9 tiles instead of 6 |
+  | 8 | Guardian Link | A linked rig about to lose its last hull is saved at 30%, and its partner pays 15% of theirs (90 s cooldown) |
 
+- **Sync Burst:** the Burst bar in the team panel fills as you drill while linked, fastest with tandem digs, and drains while you're apart. When it's full, both players hold their assist keys together for 8 seconds of overdrive: double drill speed, no fuel use and half damage. It's built for the Warden's stun window and the magma chase.
 - **Downed, not dead:** a rig that runs out of fuel or hull goes down for 20 seconds. If the partner drives up next to it, they revive it after a second and donate some fuel. The cargo is saved. If nobody comes, or the downed player calls the tow with their action key, the rig is towed onto the depot pad for a fee and loses its cargo.
-- **Assist key:** next to your partner it hands over your cargo, including the Core. Anywhere else, a tap sends a ping ("Ore here!", "Help!", "On a switch!") that shows on your partner's screen with an edge arrow. An edge arrow always points to your partner, too.
-- **Twin vaults:** sealed chambers full of ore lie at roughly 200 m, 500 m, 800 m and the very bottom. Each has two glowing switches, one on either side, and opens only while both rigs stand on them at the same time.
-- **The Ancient Core** sits in the bottom vault. It's too heavy to lift well alone, so a rig carrying it only gets full thrust while linked. Pass it back and forth on the way up. If the carrier gets towed, the Core sinks back into its vault.
+- **Assist key:** a tap next to your partner hands over your cargo, including the Core. Anywhere else, a tap sends a ping ("Ore here!", "Help!", "On a switch!") that shows on your partner's screen with an edge arrow. An edge arrow always points to your partner, too.
+- **Twin vaults:** sealed chambers full of ore lie at roughly 200 m, 500 m, 800 m and the very bottom of the Crust, with one more in the Hollow. Each has two glowing switches, one on either side, and opens only while both rigs stand on them at the same time. An opened vault gives you three things (the bottom vault of the Crust holds the Core in place of a relic):
+  - its **treasure** ore;
+  - a **relic**, a permanent boon for the whole team:
+
+    | Relic | Boon |
+    |-------|------|
+    | Prospector's Lens | Ore glints through the dark |
+    | Lucky Vein | One ore in four comes up double |
+    | Gyro Dampers | Hard landings no longer hurt |
+    | Overdrive Coil | +30% drill power |
+
+  - a **lift station**. Stand on its pad and press your action key to ride up to the depot; the depot menu lists every station to ride back down. The Core can't ride the lift or be recalled.
+- **The Ancient Core** sits in the bottom vault. It's too heavy to lift well alone, so a rig carrying it only gets full thrust while linked. Lifting it starts the **magma** rising from below. It speeds up as it climbs, burns any rig it reaches, and stops just under the surface. If the carrier gets towed, the Core sinks back into its vault and the magma drains away, so you can try again.
+- **The Gate** stands at the right-hand end of the Crust's surface. It's dead until the Core is home. Then both rigs stand on its pads for a moment to descend. There is no way back, so sell up first.
+- **The Warden** sleeps in a hall at the bottom of the Hollow, behind a gate that opens like a vault. Two of the four floor switches light up; while both rigs stand on them the shield drops and the Warden falls stunned for 9 seconds. Drive into it to grind it down with your drills, and set blast charges next to it for big hits. Shielded, it fires beams down the columns you're standing in (move out of the red line) and, from the second shield on, slams out shockwaves along the floor (thrust over them). If nobody is left standing in the hall it powers down and repairs the shield it was on.
 - **Friendly rivalry:** the team panel tracks how much each player has earned and marks the leader with `*`.
 
 ## Progression
 
-- **Depth unlocks the shop:** Mk2 parts are always for sale. Mk3 unlocks at 200 m, Mk4 at 600 m and Mk5 at 1,000 m (the team's deepest point counts). Upgrades cover the drill, fuel tank, cargo bay, hull, thrusters and lamp; a better lamp pushes back the darkness.
+- **Depth unlocks the shop:** Mk2 parts are always for sale. Mk3 unlocks at 200 m, Mk4 at 600 m, Mk5 at 1,000 m and Mk6 at 1,560 m, which is 120 m into the Hollow (the team's deepest point counts, and the Hollow's depth carries on from the Crust's). Upgrades cover the drill, fuel tank, cargo bay, hull, thrusters and lamp, and each one shows on the rig.
 - **Each layer adds a new hazard:**
-  - **Boulders** can't be drilled. Use blast charges, but they also hurt your partner if they're close.
+  - **Boulders** can't be drilled. Use blast charges, but they also hurt your partner if they're close. Dig out the tile under a boulder and it wobbles, then **falls**: it crushes a rig below it, or lands and blocks the tunnel.
   - **Magma** burns your hull when you drill into it.
   - **Gas pockets** (from about 400 m) chain-explode when drilled or blasted.
   - **Basalt heat** (below about 940 m) drains your hull unless you've fitted a **heat shield**, which goes on sale at 800 m. Staying linked halves the heat damage.
+  - **Ice** (the Hollow) gives your treads almost no grip.
+  - **Crumbling rock** (the Hollow) breaks up half a second after a rig stands on it, and the collapse spreads to every crumbling tile it touches.
+- **Light:** the deeper you go the darker it gets, and the Hollow has no daylight at all. Your lamp, your partner's lamp, magma, switches, lift pads and lumen crystals all light the rock around them.
+- **Depth map:** the strip down the left of each screen shows the whole level: both rigs, vaults, the heat line and the magma.
 - **Depot orders:** there is always one order posted, such as "6 Rustite for +$246". Either player's sales count toward it. Filling it pays a bonus and posts a new, deeper order.
-- **Milestones:** banking $50,000 is a milestone. Recovering the Core is the win.
+- **Milestones:** banking $50,000 is a milestone. Bringing the Core home opens the Gate. Breaking the Warden is the win.
 
 ## Code
 
 | File | What it does |
 |------|--------------|
-| `scripts/game.gd` | Split screen setup, input, team bank, Sync levels and perks, shop, orders, vaults, explosions |
-| `scripts/world.gd` | Terrain generation, gas, vaults, tile data, procedurally painted tileset |
-| `scripts/rig.gd` | Player rig: grid collision, drilling, fuel, hull and heat, downed and rescue, assist key, depot menu |
-| `scripts/overlay.gd` | Link tether, pings and vault switch beacons (drawn in the world, so both screens see them) |
-| `scripts/hud.gd` | Per-player gauges, depth darkness, team panel, partner and ping locators, shop UI |
-| `scripts/fx.gd`, `scripts/depot.gd` | Particles, floating text, depot building |
+| `scripts/game.gd` | Split screen setup, input, team bank, Sync levels, charge and burst, shop, orders, vaults, relics, lifts, falling boulders, rising magma, the Gate and level change, explosions, end-of-run stats |
+| `scripts/world.gd` | Level definitions and terrain generation for the Crust and the Hollow, vaults and the Warden's hall, tile data, the procedurally painted tileset with shaded edges, backdrops |
+| `scripts/rig.gd` | Player rig: grid collision, drilling, fuel, hull and heat, ice and crumbling rock, downed and rescue, assist key, depot menu |
+| `scripts/warden.gd` | The final boss: shield switches, beams, shockwaves, stun and phases |
+| `scripts/overlay.gd` | Link tether, pings, switch beacons, lift pads, falling boulders, magma and coloured glow (drawn in the world, so both screens see them) |
+| `scripts/hud.gd` | Per-player gauges, lamp-lit darkness shader, team panel, depth map, partner and ping locators, shop UI, Warden health bar, title cards, end screen |
+| `scripts/gate.gd`, `scripts/fx.gd`, `scripts/depot.gd` | The Gate, particles and shock rings, depot building |
 
 All art is drawn in code, so the project has no image assets apart from the icon.
 
@@ -74,4 +103,12 @@ All art is drawn in code, so the project has no image assets apart from the icon
 godot --headless --path . --script res://tests/smoke_test.gd
 ```
 
-The test runs 42 checks, driving both players through the real input actions. It covers drilling and cargo, Sync XP and perks, hand-offs, pings, recall, the downed state with both rescue and tow, gas chains, heat and the heat shield, orders, the depth-gated shop, the twin vaults and delivering the Core.
+The test runs 98 checks in about a minute, driving both players through the real input actions. It covers drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow and Guardian Link, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, and the whole Warden fight through to the end screen.
+
+To look at a scene without playing to it, run windowed with a staged screenshot:
+
+```sh
+godot --path . -- --shot=/tmp/out.png --scene=boss
+```
+
+Scenes are `dig`, `sync`, `surface`, `magma`, `gate`, `arrival`, `hollow`, `boss`, `stun` and `end`. To replay a particular world, pass `-- --seed=N` to the game or to the test.

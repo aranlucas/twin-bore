@@ -2,7 +2,8 @@ class_name Game
 extends Control
 ## Root of the game: builds the split-screen view, the shared world, both
 ## rigs, and owns the team-wide systems: bank, Sync link and perks, depot shop,
-## contracts, vaults and the core finale.
+## contracts, vaults, relics, lifts, the Core's awakening, the Gate down to the
+## Hollow, and the Warden finale.
 
 const GOAL := 50000
 const CORE_BONUS := 25000
@@ -19,23 +20,58 @@ const ZOOM_MIN := 1.0
 const ZOOM_MAX := 2.5
 const FUEL_SHARE_RATE := 4.0
 const PAYDAY_BONUS := 0.2
+const WARDEN_BOUNTY := 50000
+const BOULDER_DELAY := 0.55 # seconds an undermined boulder wobbles before it drops
+const BOULDER_DAMAGE := 25.0
+const CRUMBLE_DELAY := 0.45
+const MAGMA_SPEED := 62.0 # px/s the awakened magma climbs at first
+const MAGMA_ACCEL := 0.35
+const MAGMA_MAX := 105.0
+const MAGMA_TOP_ROW := 8 # it never floods the surface
+const MAGMA_HEAD_START := 16.0 # rows below the bottom of the level where it starts
+const MAGMA_DAMAGE := 50.0 # hull per second while submerged
+const GATE_HOLD := 1.6 # seconds both rigs must stand on the Gate pads
+
+## Team-wide boons found inside vaults: id → [name, effect, colour].
+const RELICS := {
+	"lens": ["Prospector's Lens", "ore glints through the dark", Color("4cc9f0")],
+	"lucky": ["Lucky Vein", "one ore in four comes up double", Color("80ed99")],
+	"gyro": ["Gyro Dampers", "hard landings no longer hurt", Color("ffd166")],
+	"coil": ["Overdrive Coil", "+30% drill power", Color("b388ff")],
+}
 
 ## Sync level → perk. Each perk works only while the rigs are linked
 ## (except Recall, which is how you get back to your partner).
 const PERK_FUEL_LINK := 1
-const PERK_TANDEM := 2
-const PERK_SLIPSTREAM := 3
-const PERK_RECALL := 4
-const PERK_PAYDAY := 5
-const SYNC_XP := [0, 25, 70, 150, 260, 400]
+const PERK_BURST := 2
+const PERK_TANDEM := 3
+const PERK_SLIPSTREAM := 4
+const PERK_RECALL := 5
+const PERK_PAYDAY := 6
+const PERK_TETHER := 7
+const PERK_GUARDIAN := 8
+const SYNC_XP := [0, 25, 60, 120, 220, 360, 560, 820, 1150]
 const PERKS := [
 	["", ""],
 	["Fuel Link", "linked rigs share fuel"],
+	["Sync Burst", "fill the charge together, then both hold assist for 8s of overdrive"],
 	["Tandem Drills", "+35% drill speed while linked"],
 	["Slipstream", "thrusting costs 40% less fuel while linked"],
 	["Recall", "hold assist to warp to your partner"],
 	["Twin Payday", "+20% ore sales while linked"],
+	["Long Tether", "the link reaches half again as far"],
+	["Guardian Link", "a linked rig about to go down is saved, once every 90s"],
 ]
+const CHARGE_MAX := 100.0
+const CHARGE_PER_TILE := 0.8 # Sync charge per tile drilled while linked (ore: CHARGE_PER_ORE)
+const CHARGE_PER_ORE := 2.5
+const CHARGE_IDLE := 0.25 # per second, just for staying linked
+const CHARGE_DECAY := 1.5 # per second while apart
+const BURST_TIME := 8.0
+const BURST_HOLD := 0.4 # seconds both players hold assist to fire it
+const TANDEM_WINDOW := 1.5 # drill within this long of your partner for a tandem bonus
+const GUARDIAN_COOLDOWN := 90.0
+const TETHER_BONUS := 1.5
 
 const BINDINGS := {
 	"p1_left": [KEY_A], "p1_right": [KEY_D], "p1_up": [KEY_W], "p1_down": [KEY_S],
@@ -47,11 +83,43 @@ const BINDINGS := {
 var bank := START_BANK
 var won := false
 var core_recovered := false
+var level := 0
+var seed_val := 0
+## Set before the game enters the tree (or pass `-- --seed=N`) to replay a world.
+var fixed_seed := -1
+var relics: Array[String] = []
+## Lift stops on this level, shallowest first: {cell (the pad tile), name}
+var lifts: Array[Dictionary] = []
+## Undermined boulders: {cell, t, pos, vy, falling, hit}
+var boulders: Array[Dictionary] = []
+## cell → seconds until that crumbling rock gives way
+var crumbling := {}
+var magma_active := false
+var magma_y := 1.0e9
+var magma_speed := MAGMA_SPEED
+var gate_charge := 0.0
+## 0 = idle. Runs 0→2 during a level change; the level swaps at 1.
+var transition := 0.0
+var card_title := ""
+var card_sub := ""
+var card_t := 0.0
+var warden: Warden
+var warden_beaten := false
+var show_end := false
+var end_t := 0.0
+var stats := {"income": 0, "rescues": 0, "tows": 0, "vaults": 0, "time": 0.0}
+var shake_amt: Array[float] = [0.0, 0.0]
 var elapsed := 0.0
 var zoom := ZOOM_DEFAULT
 var linked := false
 var sync_xp := 0
 var sync_level := 0
+var sync_charge := 0.0
+var burst_t := 0.0
+var guardian_cd := 0.0
+var tandem_streak := 0
+## rig label → game time of its last finished tile
+var last_dig := {}
 var deepest_row := 0
 var contract := {}
 var contracts_done := 0
@@ -61,6 +129,7 @@ var pings := {}
 var world: World
 var fx: Fx
 var overlay: Overlay
+var gate: Gate
 var rigs: Array[Rig] = []
 var cams: Array[Camera2D] = []
 var huds: Array[Hud] = []
@@ -69,6 +138,8 @@ var _rng := RandomNumberGenerator.new()
 var _shot_path := ""
 var _frame := 0
 var _shot_taken := false
+var _shot_scene := "dig"
+var _swapped := false
 
 
 func _ready() -> void:
@@ -76,8 +147,14 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shot="):
 			_shot_path = a.substr(7)
+		elif a.begins_with("--scene="):
+			_shot_scene = a.substr(8)
+		elif a.begins_with("--seed=") and fixed_seed < 0:
+			fixed_seed = a.substr(7).to_int()
 	if _shot_path != "":
 		_rng.seed = 7
+		fixed_seed = 7
+	seed_val = fixed_seed if fixed_seed >= 0 else randi()
 
 	var bg := ColorRect.new()
 	bg.color = Color("0b0a0f")
@@ -101,11 +178,15 @@ func _ready() -> void:
 		vps.append(vp)
 
 	world = World.new()
-	world.generate(randi() if _shot_path == "" else 7)
+	world.generate(seed_val, 0)
+	world.tile_cleared.connect(_on_tile_cleared)
 	vps[0].add_child(world)
 	vps[1].world_2d = vps[0].world_2d # both screens look at the same world
 
 	world.add_child(Depot.new())
+	gate = Gate.new()
+	gate.game = self
+	world.add_child(gate)
 
 	var setups := [
 		{"prefix": "p1_", "label": "P1", "key": "F", "assist": "G", "color": Color("f28c28"), "col": 8},
@@ -131,10 +212,6 @@ func _ready() -> void:
 		cam.position_smoothing_enabled = true
 		cam.position_smoothing_speed = 7.0
 		cam.zoom = Vector2(zoom, zoom)
-		cam.limit_left = -3 * World.TILE
-		cam.limit_right = (World.W + 3) * World.TILE
-		cam.limit_top = (World.SKY_LIMIT - 4) * World.TILE
-		cam.limit_bottom = (World.H + 2) * World.TILE
 		vps[i].add_child(cam)
 		cam.position = r.position
 		cam.reset_smoothing()
@@ -154,7 +231,9 @@ func _ready() -> void:
 	world.add_child(overlay)
 	fx = Fx.new()
 	world.add_child(fx)
+	_apply_cam_limits()
 	new_contract()
+	show_card("THE CRUST", "Dig down. Bring home the Ancient Core.", 5.0)
 
 
 func _setup_input() -> void:
@@ -193,23 +272,80 @@ func say_all(text: String, secs := 3.0) -> void:
 		r.say(text, secs)
 
 
-func perk_active(level: int, needs_link := true) -> bool:
-	return sync_level >= level and (linked or not needs_link)
+func perk_active(perk: int, needs_link := true) -> bool:
+	return sync_level >= perk and (linked or not needs_link)
+
+
+func has_relic(id: String) -> bool:
+	return relics.has(id)
+
+
+## Rigs hold still during a level change and while the end screen is up.
+func frozen() -> bool:
+	return transition > 0.0 or show_end
+
+
+func show_card(title: String, sub: String, secs := 4.0) -> void:
+	card_title = title
+	card_sub = sub
+	card_t = secs
+
+
+## Screen shake for whichever players are near `pos`.
+func shake(pos: Vector2, power: float) -> void:
+	for i in rigs.size():
+		var d := rigs[i].position.distance_to(pos)
+		if d < 640.0:
+			shake_amt[i] = maxf(shake_amt[i], power * (1.0 - d / 640.0))
+
+
+## Black-out amount for the level change, 0..1..0.
+func fade() -> float:
+	return clampf(1.0 - absf(transition - 1.0), 0.0, 1.0) if transition > 0.0 else 0.0
+
+
+func depth_m(p: Vector2) -> int:
+	return int((world.row_offset + maxf(0.0, p.y / World.TILE)) * World.METERS_PER_TILE)
+
+
+func _apply_cam_limits() -> void:
+	for cam in cams:
+		cam.limit_left = -3 * World.TILE
+		cam.limit_right = (World.W + 3) * World.TILE
+		cam.limit_top = (world.sky_limit - 4) * World.TILE
+		cam.limit_bottom = (world.h + 2) * World.TILE
 
 
 # --- per-frame team systems -------------------------------------------------------
 
 func _process(dt: float) -> void:
 	elapsed += dt
+	card_t = maxf(card_t - dt, 0.0)
 	for i in rigs.size():
 		cams[i].position = rigs[i].position + Vector2(0, -24)
+		cams[i].offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake_amt[i]
+		shake_amt[i] = move_toward(shake_amt[i], 0.0, dt * 28.0)
+	if transition > 0.0:
+		transition += dt / 1.3
+		if transition >= 1.0 and not _swapped:
+			_swapped = true
+			_load_level(level + 1)
+		if transition >= 2.0:
+			transition = 0.0
+	if show_end:
+		end_t += dt
+		if end_t > 2.5 and (Input.is_action_just_pressed("p1_action") or Input.is_action_just_pressed("p2_action")):
+			show_end = false
 	for key in pings.keys():
 		pings[key]["t"] -= dt
 		if pings[key]["t"] <= 0.0:
 			pings.erase(key)
 	if bank >= GOAL and not won:
 		won = true
-		say_all("$%s banked! Now find the Ancient Core at the bottom." % fmt(GOAL), 5.0)
+		if level == 0 and not core_recovered:
+			say_all("$%s banked! Now find the Ancient Core at the bottom." % fmt(GOAL), 5.0)
+		else:
+			say_all("$%s banked!" % fmt(GOAL), 4.0)
 	if _shot_path != "":
 		_shot_tick()
 
@@ -220,7 +356,16 @@ func _physics_process(dt: float) -> void:
 	var a := rigs[0]
 	var b := rigs[1]
 	linked = a.state != Rig.State.DOWNED and b.state != Rig.State.DOWNED \
-		and a.position.distance_to(b.position) <= LINK_RANGE
+		and a.position.distance_to(b.position) <= link_range()
+	guardian_cd = maxf(guardian_cd - dt, 0.0)
+	if burst_t > 0.0:
+		burst_t -= dt
+		if burst_t <= 0.0:
+			say_all("Sync Burst spent. Work together to charge the next one.", 2.5)
+	elif linked:
+		add_charge(CHARGE_IDLE * dt)
+	else:
+		sync_charge = maxf(sync_charge - CHARGE_DECAY * dt, 0.0)
 
 	if perk_active(PERK_FUEL_LINK):
 		var ra := a.fuel / a.max_fuel()
@@ -233,11 +378,15 @@ func _physics_process(dt: float) -> void:
 			to.fuel += amt
 
 	for r in rigs:
-		var row := world.cell_of(r.position).y
+		var row := world.row_offset + world.cell_of(r.position).y
 		if r.state != Rig.State.DOWNED and row > deepest_row:
 			_on_depth(row)
 
 	_check_vaults()
+	_update_boulders(dt)
+	_update_crumbling(dt)
+	_update_magma(dt)
+	_update_gate(dt)
 
 
 func _on_depth(row: int) -> void:
@@ -247,7 +396,7 @@ func _on_depth(row: int) -> void:
 		var need: int = Rig.TIER_DEPTH[lv]
 		if need > 0 and old < need and row >= need:
 			say_all("Depth record %d m! Mk%d parts unlocked at the depot." % [need * World.METERS_PER_TILE, lv + 1], 3.5)
-	if old < SHIELD_DEPTH and row >= SHIELD_DEPTH:
+	if level == 0 and old < SHIELD_DEPTH and row >= SHIELD_DEPTH:
 		say_all("Depth record %d m! Heat shields now sold at the depot." % [SHIELD_DEPTH * World.METERS_PER_TILE], 3.5)
 
 
@@ -282,14 +431,95 @@ func _open_vault(v: Dictionary) -> void:
 	for c in world.vault_walls(v):
 		world.set_tile(c, World.AIR)
 		fx.burst(world.cell_center(c), Color("72efdd"), 6, 160.0)
+	var lift: Vector2i = v["lift"]
+	world.set_tile(lift, World.LIFT)
+	world.set_tile(lift + Vector2i.UP, World.AIR)
+	lifts.append({"cell": lift, "name": "%d m" % [(world.row_offset + lift.y) * World.METERS_PER_TILE]})
+	lifts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["cell"].y < b["cell"].y)
+	fx.ring(world.vault_center(v), Color("72efdd"), 150.0)
+	shake(world.vault_center(v), 6.0)
+	stats["vaults"] += 1
 	add_xp(40)
 	if v["core"]:
 		say_all("The CORE VAULT is open! Haul the Ancient Core to the depot - together.", 5.0)
+	elif v["kind"] == "arena":
+		say_all("The gate grinds open. Something below is waiting.  Lift station online.", 5.0)
 	else:
-		say_all("Vault opened! Treasure inside.  +40 sync", 3.5)
+		say_all("Vault opened! Treasure, a relic, and a lift station to the depot.  +40 sync", 4.5)
 
 
 # --- sync / link -------------------------------------------------------------------
+
+func link_range() -> float:
+	return LINK_RANGE * (TETHER_BONUS if sync_level >= PERK_TETHER else 1.0)
+
+
+func bursting() -> bool:
+	return burst_t > 0.0
+
+
+func burst_ready() -> bool:
+	return sync_level >= PERK_BURST and linked and sync_charge >= CHARGE_MAX and burst_t <= 0.0
+
+
+func add_charge(amount: float) -> void:
+	if sync_level < PERK_BURST or burst_t > 0.0:
+		return
+	var was_full := sync_charge >= CHARGE_MAX
+	sync_charge = minf(sync_charge + amount, CHARGE_MAX)
+	if sync_charge >= CHARGE_MAX and not was_full:
+		say_all("SYNC BURST READY - both hold your assist key!", 3.5)
+		for r in rigs:
+			fx.ring(r.position, Color("ffd166"), 60.0)
+
+
+## Both players held assist together with a full charge: 8 seconds where both
+## drills run at double speed, nothing burns fuel and hits land at half strength.
+func sync_burst() -> void:
+	burst_t = BURST_TIME
+	sync_charge = 0.0
+	for r in rigs:
+		r.assist_armed = false
+		fx.ring(r.position, Color("ffd166"), 140.0)
+		fx.burst(r.position, Color("ffd166"), 30, 260.0)
+	shake((rigs[0].position + rigs[1].position) * 0.5, 8.0)
+	say_all("SYNC BURST! Double drill speed, free fuel, half damage.", 3.0)
+	add_xp(10)
+
+
+## Every finished tile reports here. Linked digging earns Sync XP and charge,
+## doubled when the partner also finished a tile moments ago.
+func note_dig(r: Rig, ore: bool) -> void:
+	var tandem := linked and elapsed - float(last_dig.get(partner(r).label, -99.0)) <= TANDEM_WINDOW
+	last_dig[r.label] = elapsed
+	if not linked:
+		tandem_streak = 0
+		return
+	var mult := 2 if tandem else 1
+	add_xp((3 if ore else 1) * mult)
+	add_charge((CHARGE_PER_ORE if ore else CHARGE_PER_TILE) * mult)
+	if not tandem:
+		tandem_streak = 0
+		return
+	tandem_streak += 1
+	if tandem_streak == 2 or tandem_streak % 6 == 0:
+		fx.text(r.position + Vector2(0, -44), "TANDEM x%d" % tandem_streak, Color("e0aaff"))
+
+
+## Guardian Link: the partner's hull takes the hit that would have downed `r`.
+func guardian_save(r: Rig) -> bool:
+	var p := partner(r)
+	if not perk_active(PERK_GUARDIAN) or guardian_cd > 0.0 or p.state == Rig.State.DOWNED:
+		return false
+	guardian_cd = GUARDIAN_COOLDOWN
+	r.hull = r.max_hull() * 0.3
+	p.hull = maxf(1.0, p.hull - p.max_hull() * 0.15)
+	fx.ring(r.position, Color("80ed99"), 90.0)
+	fx.burst(r.position, Color("80ed99"), 24, 220.0)
+	r.say("Guardian Link! %s took the hit for you." % p.label, 3.0)
+	p.say("Guardian Link: you shielded %s." % r.label, 3.0)
+	return true
+
 
 func add_xp(amount: int) -> void:
 	sync_xp += amount
@@ -308,6 +538,8 @@ func rescue(helper: Rig, downed: Rig) -> void:
 	helper.say("You revived %s! (gave %d fuel)  +25 sync" % [downed.label, int(give)], 3.0)
 	downed.say("%s got you back up!" % helper.label, 3.0)
 	fx.burst(downed.position, Color("80ed99"), 30, 180.0)
+	fx.ring(downed.position, Color("80ed99"), 70.0)
+	stats["rescues"] += 1
 	add_xp(25)
 
 
@@ -334,12 +566,15 @@ func ping(r: Rig) -> void:
 
 func new_contract() -> void:
 	var options: Array[int] = []
-	for band in World.ORE_BANDS:
-		if int(band[1]) <= deepest_row + 15:
+	var bands := world.ore_bands()
+	for band in bands:
+		if int(band[1]) <= deepest_row - world.row_offset + 15:
 			options.append(int(band[0]))
+	if options.is_empty():
+		options.append(int(bands[0][0]))
 	var pick: int = options[maxi(0, options.size() - 1 - _rng.randi_range(0, 1))]
-	var tier := pick - World.RUSTITE
-	var need := maxi(2, 6 - tier)
+	var tier := pick - World.RUSTITE if level == 0 else 6 + pick - World.FROSTGLASS
+	var need := maxi(2, 6 - tier) if level == 0 else 4
 	var reward := int(need * int(World.VALUE[pick]) * 0.8) + 150 * (tier + 1)
 	contract = {"ore": pick, "need": need, "have": 0, "reward": reward}
 
@@ -358,12 +593,14 @@ func sell_cargo(r: Rig) -> void:
 	total += bonus
 	if n > 0:
 		bank += total
+		stats["income"] += total
 		r.earned += total
 		fx.text(r.position + Vector2(0, -34), "+$" + fmt(total), Color("ffd166"))
 		r.say("Sold %d ore for $%s%s" % [n, fmt(total), " (Twin Payday!)" if bonus > 0 else ""])
 	if int(contract["have"]) >= int(contract["need"]):
 		var reward: int = contract["reward"]
 		bank += reward
+		stats["income"] += reward
 		r.earned += reward
 		contracts_done += 1
 		add_xp(15)
@@ -373,43 +610,58 @@ func sell_cargo(r: Rig) -> void:
 		r.carrying_core = false
 		core_recovered = true
 		bank += CORE_BONUS
+		stats["income"] += CORE_BONUS
+		magma_active = false
 		add_xp(100)
-		say_all("THE ANCIENT CORE IS HOME! You win!  +$%s" % fmt(CORE_BONUS), 8.0)
+		say_all("THE ANCIENT CORE IS HOME!  +$%s   It hums... and the old Gate answers." % fmt(CORE_BONUS), 8.0)
+		show_card("THE GATE IS AWAKE", "Both rigs: stand on its pads to descend into the Hollow.", 7.0)
 		for rr in rigs:
 			fx.burst(rr.position, Color("ff9e00"), 60, 300.0)
+		fx.ring(r.position, Color("ff9e00"), 220.0)
 
 
+## Lifting the Core wakes the planet: magma starts climbing the shaft.
 func core_taken(r: Rig) -> void:
 	say_all("%s has the Ancient Core! It's too heavy to lift alone - stay linked." % r.label, 5.0)
+	if not magma_active:
+		magma_active = true
+		magma_y = (world.h + MAGMA_HEAD_START) * World.TILE
+		magma_speed = MAGMA_SPEED
+		show_card("THE PLANET WAKES", "Magma is rising. Get the Core to the surface!", 5.0)
+		shake(r.position, 14.0)
 
 
 func core_lost(_r: Rig) -> void:
 	world.set_tile(world.core_home, World.CORE)
-	say_all("The Ancient Core slipped back down into its vault...", 4.0)
+	magma_active = false
+	say_all("The Ancient Core slipped back into its vault... and the magma sinks away.", 4.5)
 
 
 func menu_items(r: Rig) -> Array[Dictionary]:
 	var items: Array[Dictionary] = []
-	items.append({"label": "Refuel  %d/%d" % [int(r.fuel), int(r.max_fuel())],
+	items.append({"id": "fuel", "label": "Refuel  %d/%d" % [int(r.fuel), int(r.max_fuel())],
 		"cost": ceili((r.max_fuel() - r.fuel) * FUEL_PRICE), "lock": ""})
-	items.append({"label": "Repair hull  %d/%d" % [int(r.hull), int(r.max_hull())],
+	items.append({"id": "hull", "label": "Repair hull  %d/%d" % [int(r.hull), int(r.max_hull())],
 		"cost": ceili((r.max_hull() - r.hull) * REPAIR_PRICE), "lock": ""})
 	for key in Rig.UPGRADE_ORDER:
 		var lv: int = r.levels[key]
 		var name: String = Rig.UPGRADE_LABEL[key]
 		if lv >= Rig.MAX_LEVEL:
-			items.append({"label": "%s  Mk%d (max)" % [name, lv + 1], "cost": -1, "lock": ""})
+			items.append({"id": "up:" + key, "label": "%s  Mk%d (max)" % [name, lv + 1], "cost": -1, "lock": ""})
 		else:
 			var need: int = Rig.TIER_DEPTH[lv + 1]
 			var lock := "" if deepest_row >= need else "%d m" % (need * World.METERS_PER_TILE)
-			items.append({"label": "%s  Mk%d > Mk%d" % [name, lv + 1, lv + 2],
+			items.append({"id": "up:" + key, "label": "%s  Mk%d > Mk%d" % [name, lv + 1, lv + 2],
 				"cost": int(Rig.TIER_COST[lv + 1]), "lock": lock})
 	if r.heat_shield:
-		items.append({"label": "Heat shield (fitted)", "cost": -1, "lock": ""})
+		items.append({"id": "shield", "label": "Heat shield (fitted)", "cost": -1, "lock": ""})
 	else:
-		items.append({"label": "Heat shield", "cost": SHIELD_PRICE,
+		items.append({"id": "shield", "label": "Heat shield", "cost": SHIELD_PRICE,
 			"lock": "" if deepest_row >= SHIELD_DEPTH else "%d m" % (SHIELD_DEPTH * World.METERS_PER_TILE)})
-	items.append({"label": "Blast charge  (have %d)" % r.charges, "cost": CHARGE_PRICE, "lock": ""})
+	items.append({"id": "charge", "label": "Blast charge  (have %d)" % r.charges, "cost": CHARGE_PRICE, "lock": ""})
+	for i in lifts.size():
+		items.append({"id": "lift:%d" % i, "label": "Ride the lift down to %s" % lifts[i]["name"],
+			"cost": 0, "lock": ""})
 	return items
 
 
@@ -417,13 +669,16 @@ func buy(r: Rig, idx: int) -> void:
 	var items := menu_items(r)
 	if idx < 0 or idx >= items.size():
 		return
+	var id: String = items[idx]["id"]
 	var cost: int = items[idx]["cost"]
 	var lock: String = items[idx]["lock"]
-	var n_up := Rig.UPGRADE_ORDER.size()
 	if lock != "":
 		r.say("Reach %s to unlock this." % lock)
 		return
-	if idx == 0 or idx == 1:
+	if id.begins_with("lift:"):
+		ride_lift_down(r, int(id.substr(5)))
+		return
+	if id == "fuel" or id == "hull":
 		if cost <= 0:
 			r.say("Already full.")
 			return
@@ -432,7 +687,7 @@ func buy(r: Rig, idx: int) -> void:
 			r.say("The team bank is empty!")
 			return
 		bank -= spend
-		if idx == 0:
+		if id == "fuel":
 			r.fuel = minf(r.max_fuel(), r.fuel + spend / FUEL_PRICE)
 			r.say("Refueled  -$%d" % spend)
 		else:
@@ -445,8 +700,8 @@ func buy(r: Rig, idx: int) -> void:
 	if bank < cost:
 		r.say("Need $%s in the team bank." % fmt(cost))
 		return
-	if idx < 2 + n_up:
-		var key: String = Rig.UPGRADE_ORDER[idx - 2]
+	if id.begins_with("up:"):
+		var key := id.substr(3)
 		bank -= cost
 		var old_fuel := r.max_fuel()
 		var old_hull := r.max_hull()
@@ -454,7 +709,8 @@ func buy(r: Rig, idx: int) -> void:
 		r.fuel += r.max_fuel() - old_fuel
 		r.hull += r.max_hull() - old_hull
 		r.say("%s upgraded to Mk%d!" % [Rig.UPGRADE_LABEL[key], int(r.levels[key]) + 1])
-	elif idx == 2 + n_up:
+		fx.ring(r.position, r.body_color, 60.0)
+	elif id == "shield":
 		bank -= cost
 		r.heat_shield = true
 		r.say("Heat shield fitted. Basalt can't cook you now.")
@@ -467,10 +723,239 @@ func buy(r: Rig, idx: int) -> void:
 		r.say("Blast charge bought.")
 
 
+# --- lifts & relics ---------------------------------------------------------------
+
+func ride_lift_down(r: Rig, idx: int) -> void:
+	if idx < 0 or idx >= lifts.size():
+		return
+	var cell: Vector2i = lifts[idx]["cell"]
+	fx.burst(r.position, Color("80ed99"), 20, 180.0)
+	if world.get_tile(cell + Vector2i.UP) != World.AIR:
+		world.set_tile(cell + Vector2i.UP, World.AIR) # the cage shoves fallen rock aside
+	r.position = world.cell_center(cell + Vector2i.UP)
+	r.velocity = Vector2.ZERO
+	r.state = Rig.State.NORMAL
+	r.say("Lift: down to %s" % lifts[idx]["name"], 2.0)
+	fx.ring(r.position, Color("80ed99"), 60.0)
+
+
+func ride_lift_up(r: Rig) -> void:
+	if r.carrying_core:
+		r.say("The Core is too unstable for the lift. Haul it up by hand!", 2.5)
+		return
+	fx.burst(r.position, Color("80ed99"), 20, 180.0)
+	r.position = r.tow_pos
+	r.velocity = Vector2.ZERO
+	r.say("Lift: up to the depot", 2.0)
+	fx.ring(r.position, Color("80ed99"), 60.0)
+
+
+func relic_found(r: Rig, cell: Vector2i) -> void:
+	var id: String = world.relics.get(cell, "")
+	world.relics.erase(cell)
+	if id == "" or relics.has(id):
+		return
+	relics.append(id)
+	var info: Array = RELICS[id]
+	add_xp(30)
+	say_all("RELIC - %s: %s  +30 sync" % [info[0], info[1]], 5.0)
+	show_card(str(info[0]).to_upper(), "%s found a relic: %s." % [r.label, info[1]], 4.0)
+	fx.ring(r.position, info[2], 120.0)
+	for rr in rigs:
+		fx.burst(rr.position, info[2], 30, 220.0)
+
+
+# --- falling boulders & crumbling rock ----------------------------------------------
+
+func _on_tile_cleared(c: Vector2i) -> void:
+	var up := c + Vector2i.UP
+	if world.get_tile(up) != World.BOULDER:
+		return
+	for b in boulders:
+		if b["cell"] == up and not b["falling"]:
+			return
+	boulders.append({"cell": up, "t": BOULDER_DELAY, "pos": world.cell_center(up), "vy": 0.0,
+		"falling": false, "hit": {}})
+
+
+func _update_boulders(dt: float) -> void:
+	var i := 0
+	while i < boulders.size():
+		var b: Dictionary = boulders[i]
+		var done := false
+		if not b["falling"]:
+			b["t"] -= dt
+			if b["t"] <= 0.0:
+				var cell: Vector2i = b["cell"]
+				if world.get_tile(cell) != World.BOULDER or world.get_tile(cell + Vector2i.DOWN) != World.AIR:
+					done = true # blasted away, or something slid in under it
+				else:
+					b["falling"] = true
+					world.set_tile(cell, World.AIR)
+		else:
+			b["vy"] = minf(float(b["vy"]) + Rig.GRAVITY * dt, 700.0)
+			var pos: Vector2 = b["pos"]
+			pos.y += float(b["vy"]) * dt
+			b["pos"] = pos
+			for r in rigs:
+				if not b["hit"].has(r.label) and absf(r.position.x - pos.x) < 24.0 \
+						and absf(r.position.y - pos.y) < 26.0:
+					b["hit"][r.label] = true
+					r.damage(BOULDER_DAMAGE, "Crushed by a boulder!")
+					shake(pos, 8.0)
+			var cell := world.cell_of(pos)
+			if world.is_solid_cell(cell + Vector2i.DOWN) and pos.y >= world.cell_center(cell).y:
+				done = true
+				# It shatters rather than bury a rig or block a lift pad.
+				var on_rig := world.get_tile(cell + Vector2i.DOWN) == World.LIFT
+				for r in rigs:
+					if world.cell_of(r.position) == cell:
+						on_rig = true
+				fx.burst(world.cell_center(cell), Color("9a928a"), 14, 200.0)
+				shake(pos, 5.0)
+				if not on_rig and world.get_tile(cell) == World.AIR:
+					world.set_tile(cell, World.BOULDER)
+		if done:
+			boulders.remove_at(i)
+		else:
+			i += 1
+
+
+## A rig's weight starts crumbling rock breaking up; the collapse spreads
+## through every touching crumbling tile.
+func crumble(c: Vector2i, delay := CRUMBLE_DELAY) -> void:
+	if world.get_tile(c) == World.CRUMBLE and not crumbling.has(c):
+		crumbling[c] = delay
+
+
+func _update_crumbling(dt: float) -> void:
+	for c: Vector2i in crumbling.keys():
+		crumbling[c] -= dt
+		if crumbling[c] > 0.0:
+			continue
+		crumbling.erase(c)
+		if world.get_tile(c) != World.CRUMBLE:
+			continue
+		world.set_tile(c, World.AIR)
+		fx.burst(world.cell_center(c), World.BASE_COLOR[World.CRUMBLE], 10, 150.0)
+		for d in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			crumble(c + d, 0.12)
+
+
+# --- the awakening: rising magma ----------------------------------------------------
+
+func _update_magma(dt: float) -> void:
+	var bottom := (world.h + 3.0) * World.TILE
+	if not magma_active:
+		magma_y = minf(magma_y + 1400.0 * dt, bottom + 1.0)
+		return
+	magma_speed = minf(magma_speed + MAGMA_ACCEL * dt, MAGMA_MAX)
+	magma_y = maxf(magma_y - magma_speed * dt, MAGMA_TOP_ROW * World.TILE)
+	for r in rigs:
+		if r.state != Rig.State.DOWNED and r.position.y + 8.0 > magma_y:
+			r.scorch(MAGMA_DAMAGE * dt, "Swallowed by the magma!")
+			if randf() < 0.3:
+				fx.burst(r.position, Color("ffb703"), 2, 160.0)
+
+
+func magma_visible() -> bool:
+	return magma_y < (world.h + 3.0) * World.TILE
+
+
+# --- the Gate & level change ----------------------------------------------------------
+
+func gate_open() -> bool:
+	return level == 0 and core_recovered and transition == 0.0
+
+
+func _update_gate(dt: float) -> void:
+	if not gate_open():
+		gate_charge = 0.0
+		return
+	var on := 0
+	for p in world.gate_pads:
+		if switch_occupant(p) != null:
+			on += 1
+	gate_charge = clampf(gate_charge + (dt if on == 2 else -dt * 2.0) / GATE_HOLD, 0.0, 1.0)
+	if on == 2 and randf() < 0.4:
+		fx.burst(gate.center() + Vector2(randf_range(-40, 40), randf_range(-70, 0)), Color("c77dff"), 1, 80.0)
+	if gate_charge >= 1.0:
+		descend()
+
+
+func descend() -> void:
+	if transition > 0.0 or level >= World.LEVELS.size() - 1:
+		return
+	transition = 0.001
+	_swapped = false
+	for r in rigs:
+		fx.burst(r.position, Color("c77dff"), 40, 260.0)
+	shake(gate.center(), 12.0)
+
+
+func _load_level(lvl: int) -> void:
+	level = lvl
+	world.generate(seed_val + lvl * 7919, lvl)
+	lifts.clear()
+	boulders.clear()
+	crumbling.clear()
+	pings.clear()
+	magma_active = false
+	magma_y = 1.0e9
+	gate_charge = 0.0
+	gate.visible = lvl == 0
+	deepest_row = maxi(deepest_row, world.row_offset)
+	for i in rigs.size():
+		var r := rigs[i]
+		r.arrive(r.spawn_pos)
+		cams[i].position = r.position
+		cams[i].reset_smoothing()
+	_apply_cam_limits()
+	if warden != null:
+		warden.queue_free()
+		warden = null
+	if not world.arena.is_empty():
+		warden = Warden.new()
+		warden.game = self
+		world.add_child(warden)
+	new_contract()
+	if lvl == 1:
+		show_card("THE HOLLOW", "A buried world under the Crust. Something guards its heart.", 6.0)
+		say_all("The Gate seals behind you. New ore, new parts: Mk6 unlocks deeper down.", 6.0)
+
+
+func warden_defeated() -> void:
+	if warden_beaten:
+		return
+	warden_beaten = true
+	bank += WARDEN_BOUNTY
+	stats["income"] += WARDEN_BOUNTY
+	stats["time"] = elapsed
+	add_xp(200)
+	show_end = true
+	end_t = 0.0
+	for r in rigs:
+		fx.burst(r.position, Color("ffd166"), 60, 300.0)
+
+
+## Final-screen title, by how fast the run was.
+func rank() -> String:
+	var mins := float(stats["time"]) / 60.0
+	if mins < 45.0:
+		return "LEGENDARY TWIN BORE"
+	if mins < 80.0:
+		return "MASTER DRILLERS"
+	return "DEEP DELVERS"
+
+
 func explode(center: Vector2i, owner: Rig) -> void:
 	var origin := world.cell_center(center)
 	fx.burst(origin, Color("ffb703"), 40, 260.0)
 	fx.burst(origin, Color("fb5607"), 20, 160.0)
+	fx.ring(origin, Color("ffd166"), 64.0)
+	shake(origin, 9.0)
+	if warden != null:
+		warden.blast_hit(origin, owner)
 	var gas: Array[Vector2i] = []
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
@@ -513,6 +998,8 @@ func gas_blast(start: Vector2i) -> void:
 					queue.append(n)
 				if world.is_blastable(t):
 					world.set_tile(n, World.AIR)
+	shake(world.cell_center(start), 11.0)
+	fx.ring(world.cell_center(start), Color("b5e48c"), 80.0)
 	for r in rigs:
 		for p in centers:
 			if r.position.distance_to(p) < 60.0:
@@ -529,38 +1016,145 @@ static func fmt(n: int) -> String:
 	return ("-" if n < 0 else "") + s + out
 
 
-# --- screenshot mode (godot --path . -- --shot=out.png) -------------------------
+# --- screenshot mode (godot --path . -- --shot=out.png [--scene=NAME]) --------------
+# Scenes: dig (default), sync, surface, magma, gate, arrival, hollow, boss, stun, end.
 
 func _shot_tick() -> void:
 	_frame += 1
 	var p1 := rigs[0]
 	var p2 := rigs[1]
 	if _frame == 2:
-		sync_xp = 80
-		sync_level = 2
-		deepest_row = 60
-		var pocket := Vector2i(20, 70)
-		for dx in range(-3, 4):
-			world.set_tile(pocket + Vector2i(dx, 0), World.AIR)
-		world.set_tile(pocket + Vector2i(1, 1), World.GLIMMER)
-		world.set_tile(pocket + Vector2i(2, 1), World.SUNSTONE)
-		p1.position = world.cell_center(pocket + Vector2i(-2, 0))
-		p2.position = world.cell_center(pocket + Vector2i(2, 0))
-		p1.cargo.assign([World.RUSTITE, World.BLUECAP, World.BLUECAP])
-		for i in 2:
-			cams[i].position = rigs[i].position
-			cams[i].reset_smoothing()
-	if _frame == 40:
-		p1.go_down("Out of fuel!")
-		p1.fuel = 0.0
-	if _frame == 60:
-		Input.action_press("p2_assist")
-	if _frame == 62:
-		Input.action_release("p2_assist")
-	if _frame == 70:
-		p2.position = p1.position + Vector2(40, 0) # near, rescue ring filling
-	if _frame >= 100 and not _shot_taken:
+		_shot_stage(p1, p2)
+	if _shot_scene == "dig":
+		if _frame == 40:
+			p1.go_down("Out of fuel!")
+			p1.fuel = 0.0
+		if _frame == 60:
+			Input.action_press("p2_assist")
+		if _frame == 62:
+			Input.action_release("p2_assist")
+		if _frame == 70:
+			p2.position = p1.position + Vector2(40, 0) # near, rescue ring filling
+	if _frame >= 110 and not _shot_taken:
 		_shot_taken = true
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(_shot_path)
 		get_tree().quit()
+
+
+func _shot_room(c: Vector2i, half: int) -> void:
+	for dx in range(-half, half + 1):
+		world.set_tile(c + Vector2i(dx, 0), World.AIR)
+		world.set_tile(c + Vector2i(dx, -1), World.AIR)
+
+
+func _shot_stage(p1: Rig, p2: Rig) -> void:
+	elapsed = 20.0
+	card_t = 0.0
+	sync_xp = 80
+	sync_level = 2
+	deepest_row = 60
+	match _shot_scene:
+		"surface":
+			elapsed = 0.0
+			p1.position = Vector2(9 * World.TILE, -40)
+			p2.position = Vector2(13 * World.TILE, -40)
+		"magma":
+			deepest_row = 300
+			relics.assign(["lens", "lucky"])
+			var c := Vector2i(22, 300)
+			for dy in range(-6, 1):
+				_shot_room(c + Vector2i(0, dy), 2)
+			p1.position = world.cell_center(c + Vector2i(-1, -1))
+			p2.position = world.cell_center(c + Vector2i(1, -3))
+			p1.carrying_core = true
+			p1.heat_shield = true
+			p2.heat_shield = true
+			core_taken(p1)
+			magma_y = (c.y + 7.5) * World.TILE
+			card_t = 0.0
+		"gate":
+			core_recovered = true
+			relics.assign(["lens", "lucky", "gyro"])
+			p1.position = world.cell_center(world.gate_pads[0] + Vector2i.UP)
+			p2.position = world.cell_center(world.gate_pads[1] + Vector2i.UP) + Vector2(-70, 0)
+		"arrival", "hollow", "boss", "stun", "end":
+			core_recovered = true
+			relics.assign(["lens", "lucky", "gyro", "coil"])
+			for r in rigs:
+				for key in r.levels:
+					r.levels[key] = 4
+			_load_level(1)
+			card_t = 0.0
+			if _shot_scene == "arrival":
+				p1.position = Vector2(9 * World.TILE, -40)
+				p2.position = Vector2(13 * World.TILE, -40)
+			elif _shot_scene == "hollow":
+				var c := Vector2i(20, 64)
+				_shot_room(c, 4)
+				_shot_room(c + Vector2i(0, -2), 4)
+				world.set_tile(c + Vector2i(-4, 1), World.ICE)
+				world.set_tile(c + Vector2i(-3, 1), World.ICE)
+				world.set_tile(c + Vector2i(3, 1), World.CRUMBLE)
+				world.set_tile(c + Vector2i(4, 1), World.CRUMBLE)
+				world.set_tile(c + Vector2i(5, 0), World.STARMETAL)
+				world.set_tile(c + Vector2i(5, -1), World.LUMEN)
+				world.set_tile(c + Vector2i(-5, -1), World.FROSTGLASS)
+				world.set_tile(c + Vector2i(0, 1), World.VOIDPEARL)
+				p1.position = world.cell_center(c + Vector2i(-2, 0))
+				p2.position = world.cell_center(c + Vector2i(2, 0))
+			else:
+				var r: Rect2i = world.arena["rect"]
+				var floor_row: int = world.arena["floor"]
+				p1.position = world.cell_center(Vector2i(r.position.x + 9, floor_row - 1))
+				p2.position = world.cell_center(Vector2i(r.end.x - 10, floor_row - 1))
+				warden.wake()
+				card_t = 0.0
+				if _shot_scene == "stun":
+					sync_level = 8
+					sync_xp = 1150
+					warden.phase = 1
+					warden._stun()
+					warden.hp = Warden.PHASE_HP * 0.45
+					warden.position.y = warden.floor_y - Warden.RADIUS - 6.0
+					p1.position = Vector2(warden.position.x - 52.0, p1.position.y)
+					p2.position = Vector2(warden.position.x + 150.0, p2.position.y)
+					warden.beams.append({"x": p2.position.x, "t": 5.0, "fire": 0.35, "hit": {}})
+					warden.beams.append({"x": p2.position.x - 96.0, "t": 0.0, "fire": 60.0, "hit": {"P1": true, "P2": true}})
+					warden.waves.append({"x": p2.position.x + 70.0, "dir": 0.0, "hit": {"P1": true, "P2": true}})
+					burst_t = BURST_TIME
+				if _shot_scene == "end":
+					warden.phase = Warden.PHASES
+					warden.state = Warden.S.DEAD
+					elapsed = 2520.0
+					stats = {"income": 412350, "rescues": 7, "tows": 3, "vaults": 5, "time": 2520.0}
+					contracts_done = 14
+					p1.earned = 201200
+					p2.earned = 211150
+					warden_defeated()
+					end_t = 3.0
+	var pocket_scene := _shot_scene == "dig" or _shot_scene == "sync"
+	for i in 2:
+		rigs[i].velocity = Vector2.ZERO
+		if pocket_scene:
+			break
+		cams[i].position = rigs[i].position
+		cams[i].reset_smoothing()
+	if not pocket_scene:
+		return
+	if _shot_scene == "sync":
+		sync_level = 4
+		sync_xp = 260
+		sync_charge = CHARGE_MAX
+		tandem_streak = 6
+	var pocket := Vector2i(20, 70)
+	for dx in range(-3, 4):
+		world.set_tile(pocket + Vector2i(dx, 0), World.AIR)
+	world.set_tile(pocket + Vector2i(1, 1), World.GLIMMER)
+	world.set_tile(pocket + Vector2i(2, 1), World.SUNSTONE)
+	p1.position = world.cell_center(pocket + Vector2i(-2, 0))
+	p2.position = world.cell_center(pocket + Vector2i(2, 0))
+	p1.cargo.assign([World.RUSTITE, World.BLUECAP, World.BLUECAP])
+	for i in 2:
+		cams[i].position = rigs[i].position
+		cams[i].reset_smoothing()
