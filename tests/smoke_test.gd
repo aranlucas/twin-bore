@@ -642,6 +642,20 @@ func _run() -> void:
 		"the Warden comes back asleep"
 	)
 
+	game.bank = 4242
+	check(game.save_now(), "the game saves itself")
+	game.bank = 0
+	check(game.offer_continue() and game.frozen(), "a save on disk offers Continue")
+	await tap("p1_action")
+	check(game.bank == 4242 and not game.frozen(), "Continue restores the run")
+	game.save_now()
+	game.offer_continue()
+	await tap("new_run")
+	check(
+		not FileAccess.file_exists(SAVE_PATH) and not game.frozen() and game.bank == 4242,
+		"New run deletes the save and leaves the game behind the prompt alone"
+	)
+
 	# --- the Warden ----------------------------------------------------------------------
 	var wd := game.warden
 	var arena_gate := world.vaults[world.vaults.size() - 1]
@@ -738,6 +752,10 @@ func _run() -> void:
 	check(
 		game.show_end and game.bank == bank1 + Game.WARDEN_BOUNTY,
 		"beating the Warden pays out and shows the end screen"
+	)
+	check(
+		not FileAccess.file_exists(SAVE_PATH) and not game.save_now(),
+		"beating the Warden clears the save for good"
 	)
 	check(game.frozen(), "rigs hold still while the end screen is up")
 	await frames(170)

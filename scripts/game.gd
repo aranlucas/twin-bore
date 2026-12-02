@@ -33,6 +33,7 @@ const MAGMA_TOP_ROW := 8  # it never floods the surface
 const MAGMA_HEAD_START := 16.0  # rows below the bottom of the level where it starts
 const MAGMA_DAMAGE := 50.0  # hull per second while submerged
 const GATE_HOLD := 1.6  # seconds both rigs must stand on the Gate pads
+const AUTOSAVE_EVERY := 30.0  # seconds
 
 ## Team-wide boons found inside vaults: id → [name, effect, colour].
 const RELICS: Dictionary[String, Array] = {
@@ -88,6 +89,7 @@ const BINDINGS: Dictionary[String, Array] = {
 	"p2_down": [KEY_DOWN],
 	"p2_action": [KEY_SLASH, KEY_ENTER, KEY_KP_0],
 	"p2_assist": [KEY_PERIOD, KEY_KP_1],
+	"new_run": [KEY_N],
 }
 
 var bank := START_BANK
@@ -100,6 +102,10 @@ var fixed_seed := -1
 ## Where the run is saved. Set to "" before the game enters the tree to turn
 ## saving and loading off (tests, the benchmark and screenshot runs).
 var save_path := SaveGame.PATH
+## True while the launch prompt asks whether to continue the saved run.
+var awaiting_choice := false
+## The saved run the prompt offers, in one line.
+var continue_summary := ""
 var relics: Array[String] = []
 ## Lift stops on this level, shallowest first.
 var lifts: Array[Lift] = []
@@ -154,6 +160,8 @@ var _shot_scene := "dig"
 ## Upgrade level of every part, per rig, in the "upgrades" scenes.
 var _shot_tiers: Array[int] = [0, 5]
 var _swapped := false
+var _pending_save: Dictionary = {}
+var _autosave_t := 0.0
 
 
 ## A lift stop: rides between the depot and an opened vault.
@@ -245,6 +253,7 @@ func _ready() -> void:
 	if _shot_path != "":
 		_rng.seed = 7
 		fixed_seed = 7
+		save_path = ""
 	seed_val = fixed_seed if fixed_seed >= 0 else randi()
 
 	var bg := ColorRect.new()
@@ -340,6 +349,7 @@ func _ready() -> void:
 	_apply_cam_limits()
 	new_contract()
 	show_card("THE CRUST", "Dig down. Bring home the Ancient Core.", 5.0)
+	offer_continue()
 
 
 func _setup_input() -> void:
@@ -359,11 +369,61 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	match key.physical_keycode:
 		KEY_ESCAPE:
+			save_now()
 			get_tree().quit()
 		KEY_EQUAL, KEY_KP_ADD:
 			set_zoom(zoom + 0.25)
 		KEY_MINUS, KEY_KP_SUBTRACT:
 			set_zoom(zoom - 0.25)
+
+
+func _notification(what: int) -> void:
+	# Closing the window, or a browser tab losing focus (closing a tab gives
+	# no warning, so this is the web build's last chance).
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		save_now()
+
+
+# --- saving -------------------------------------------------------------------------
+
+
+## Saves the run, unless there's nothing worth saving right now: during a level
+## change, while the Continue prompt is up, or once the Warden is beaten.
+func save_now() -> bool:
+	if (
+		save_path == ""
+		or world == null
+		or rigs.size() < 2
+		or awaiting_choice
+		or transition > 0.0
+		or warden_beaten
+	):
+		return false
+	_autosave_t = 0.0
+	return SaveGame.write(save_path, SaveGame.snapshot(self))
+
+
+## Holds the game behind the Continue / New run prompt if a run is saved.
+func offer_continue() -> bool:
+	var data := SaveGame.read(save_path)
+	if data.is_empty():
+		return false
+	_pending_save = data
+	continue_summary = SaveGame.summary(data)
+	awaiting_choice = true
+	return true
+
+
+func _process_choice() -> void:
+	if Input.is_action_just_pressed("p1_action") or Input.is_action_just_pressed("p2_action"):
+		awaiting_choice = false
+		SaveGame.restore(self, _pending_save)
+		_pending_save = {}
+	elif Input.is_action_just_pressed("new_run"):
+		# A fresh run is already waiting behind the prompt.
+		awaiting_choice = false
+		_pending_save = {}
+		SaveGame.erase(save_path)
 
 
 func set_zoom(z: float) -> void:
@@ -389,9 +449,10 @@ func has_relic(id: String) -> bool:
 	return relics.has(id)
 
 
-## Rigs hold still during a level change and while the end screen is up.
+## Rigs hold still during a level change, while the end screen is up and
+## while the Continue prompt waits for an answer.
 func frozen() -> bool:
-	return transition > 0.0 or show_end
+	return transition > 0.0 or show_end or awaiting_choice
 
 
 func show_card(title: String, sub: String, secs := 4.0) -> void:
@@ -429,7 +490,12 @@ func _apply_cam_limits() -> void:
 
 
 func _process(dt: float) -> void:
+	if awaiting_choice:
+		return
 	elapsed += dt
+	_autosave_t += dt
+	if _autosave_t >= AUTOSAVE_EVERY:
+		save_now()
 	card_t = maxf(card_t - dt, 0.0)
 	for i in rigs.size():
 		cams[i].position = rigs[i].position + Vector2(0, -24)
@@ -469,6 +535,9 @@ func _process(dt: float) -> void:
 
 func _physics_process(dt: float) -> void:
 	if rigs.size() < 2:
+		return
+	if awaiting_choice:
+		_process_choice()  # on the physics tick, like the rigs read their keys
 		return
 	var a := rigs[0]
 	var b := rigs[1]
@@ -1143,6 +1212,7 @@ func warden_defeated() -> void:
 	if warden_beaten:
 		return
 	warden_beaten = true
+	SaveGame.erase(save_path)  # the run is over; the next launch starts fresh
 	bank += WARDEN_BOUNTY
 	stats.income += WARDEN_BOUNTY
 	stats.time = elapsed
