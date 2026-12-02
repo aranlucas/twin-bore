@@ -8,14 +8,14 @@ cd "$(dirname "$0")/.."
 
 status=0
 if [[ "${1:-}" == "--fix" ]]; then
-	gdformat scripts tests
+	gdformat scripts tests tools
 fi
 
 echo "== gdformat"
-gdformat --check scripts tests || status=1
+gdformat --check scripts tests tools || status=1
 
 echo "== gdlint"
-gdlint scripts tests || status=1
+gdlint scripts tests tools || status=1
 
 # Godot only reports warnings in the editor, so promote every one to an error
 # for this run (override.cfg is read on top of project.godot) and parse each

@@ -3,6 +3,8 @@ extends Node2D
 ## One player's drilling rig. Uses its own grid collision (AABB vs tiles)
 ## instead of the physics engine, so digging can snap cleanly to cells.
 
+enum State { NORMAL, DIGGING, MENU, DOWNED }
+
 const HX := 13.0
 const HY := 13.0
 const GRAVITY := 900.0
@@ -14,28 +16,40 @@ const SAFE_IMPACT := 480.0
 const DIG_BASE := 0.3
 const EPS := 0.01
 
-const DOWN_TIME := 20.0 # seconds a downed rig waits for rescue before the tow
+const DOWN_TIME := 20.0  # seconds a downed rig waits for rescue before the tow
 const RESCUE_RANGE := 72.0
 const RESCUE_TIME := 1.0
 const HANDOFF_RANGE := 60.0
 const RECALL_HOLD := 1.2
 const RECALL_COST := 15.0
 const RECALL_COOLDOWN := 20.0
-const HEAT_RATE := 2.0 # hull per second in the heat zone without a shield
-const CORE_LIFT := 0.55 # thrust multiplier while hauling the core alone
+const HEAT_RATE := 2.0  # hull per second in the heat zone without a shield
+const CORE_LIFT := 0.55  # thrust multiplier while hauling the core alone
 
-const ICE_GRIP := 130.0 # ground acceleration on ice (900 on rock)
+const ICE_GRIP := 130.0  # ground acceleration on ice (900 on rock)
 
 const TIER_COST: Array[int] = [0, 250, 1000, 3500, 10000, 30000]
 ## Deepest team row needed before each tier can be bought (index = new level).
 ## Rows count through both levels, so Mk6 unlocks 30 rows into the Hollow.
 const TIER_DEPTH: Array[int] = [0, 0, 50, 150, 250, 390]
 const MAX_LEVEL := 5
-const DRILL_TINT: Array[Color] = [Color("adb5bd"), Color("cd9a5b"), Color("ffd166"), Color("7ae7ff"),
-	Color("c59bff"), Color("fff3d6")]
+const DRILL_TINT: Array[Color] = [
+	Color("adb5bd"),
+	Color("cd9a5b"),
+	Color("ffd166"),
+	Color("7ae7ff"),
+	Color("c59bff"),
+	Color("fff3d6")
+]
 const UPGRADE_ORDER: Array[String] = ["drill", "tank", "cargo", "hull", "thruster", "lamp"]
-const UPGRADE_LABEL: Dictionary[String, String] = {"drill": "Drill", "tank": "Fuel tank", "cargo": "Cargo bay",
-	"hull": "Hull plating", "thruster": "Thrusters", "lamp": "Lamp"}
+const UPGRADE_LABEL: Dictionary[String, String] = {
+	"drill": "Drill",
+	"tank": "Fuel tank",
+	"cargo": "Cargo bay",
+	"hull": "Hull plating",
+	"thruster": "Thrusters",
+	"lamp": "Lamp"
+}
 const UPGRADE_VALUES: Dictionary[String, Array] = {
 	"drill": [1.0, 1.5, 2.2, 3.2, 4.6, 6.4],
 	"tank": [100.0, 150.0, 220.0, 320.0, 460.0, 640.0],
@@ -45,8 +59,6 @@ const UPGRADE_VALUES: Dictionary[String, Array] = {
 	"lamp": [1.0, 1.3, 1.65, 2.0, 2.5, 3.1],
 }
 
-enum State { NORMAL, DIGGING, MENU, DOWNED }
-
 var prefix := "p1_"
 var label := "P1"
 var action_key := "F"
@@ -55,14 +67,16 @@ var body_color := Color("f28c28")
 var game: Game
 var world: World
 var spawn_pos := Vector2.ZERO
-var tow_pos := Vector2.ZERO # on the depot pad: plates can't be dug out from under it
+var tow_pos := Vector2.ZERO  # on the depot pad: plates can't be dug out from under it
 
 var velocity := Vector2.ZERO
 var on_floor := false
 var blocked_side := 0
 var facing := 1
 var state := State.NORMAL
-var levels: Dictionary[String, int] = {"drill": 0, "tank": 0, "cargo": 0, "hull": 0, "thruster": 0, "lamp": 0}
+var levels: Dictionary[String, int] = {
+	"drill": 0, "tank": 0, "cargo": 0, "hull": 0, "thruster": 0, "lamp": 0
+}
 var fuel := 100.0
 var hull := 100.0
 var cargo: Array[int] = []
@@ -72,7 +86,7 @@ var carrying_core := false
 var earned := 0
 var at_depot := false
 var at_lift := false
-var ram_t := 0.0 # >0 while grinding against the stunned Warden
+var ram_t := 0.0  # >0 while grinding against the stunned Warden
 var thrusting := false
 var menu_index := 0
 
@@ -98,14 +112,31 @@ func stat(key: String) -> float:
 	var v: float = UPGRADE_VALUES[key][levels[key]]
 	return v
 
-func max_fuel() -> float: return stat("tank")
-func max_hull() -> float: return stat("hull")
-func cargo_cap() -> int: return int(stat("cargo"))
-func lamp() -> float: return stat("lamp")
+
+func max_fuel() -> float:
+	return stat("tank")
+
+
+func max_hull() -> float:
+	return stat("hull")
+
+
+func cargo_cap() -> int:
+	return int(stat("cargo"))
+
+
+func lamp() -> float:
+	return stat("lamp")
+
 
 func drill_power() -> float:
-	return stat("drill") * (1.35 if game.perk_active(Game.PERK_TANDEM) else 1.0) \
-		* (1.3 if game.has_relic("coil") else 1.0) * (2.0 if game.bursting() else 1.0)
+	return (
+		stat("drill")
+		* (1.35 if game.perk_active(Game.PERK_TANDEM) else 1.0)
+		* (1.3 if game.has_relic("coil") else 1.0)
+		* (2.0 if game.bursting() else 1.0)
+	)
+
 
 func thrust_mult() -> float:
 	var m := stat("thruster")
@@ -157,6 +188,7 @@ func _physics_process(dt: float) -> void:
 
 # --- movement ----------------------------------------------------------------
 
+
 func _process_normal(dt: float) -> void:
 	var ix := Input.get_axis(prefix + "left", prefix + "right")
 	var want_up := Input.is_action_pressed(prefix + "up")
@@ -165,7 +197,9 @@ func _process_normal(dt: float) -> void:
 	if dir != 0:
 		facing = dir
 
-	var floor_t := world.get_tile(world.cell_of(position) + Vector2i.DOWN) if on_floor else World.AIR
+	var floor_t := (
+		world.get_tile(world.cell_of(position) + Vector2i.DOWN) if on_floor else World.AIR
+	)
 	var grip := 500.0
 	if on_floor:
 		grip = ICE_GRIP if floor_t == World.ICE else 900.0
@@ -188,11 +222,16 @@ func _process_normal(dt: float) -> void:
 				return
 	if on_floor:
 		var under := world.cell_of(position).y + 1
-		for cx in range(floori((position.x - HX) / World.TILE), floori((position.x + HX) / World.TILE) + 1):
+		for cx in range(
+			floori((position.x - HX) / World.TILE), floori((position.x + HX) / World.TILE) + 1
+		):
 			game.crumble(Vector2i(cx, under))
 
-	at_depot = on_floor and world.cell_of(position).y == -1 \
+	at_depot = (
+		on_floor
+		and world.cell_of(position).y == -1
 		and world.depot_rect().grow_individual(-4, 0, -4, 0).has_point(Vector2(position.x, -16))
+	)
 
 	if not at_depot:
 		var burn := 0.5
@@ -281,6 +320,7 @@ func _move_y(dy: float) -> void:
 
 # --- assist key: hand off / ping / recall ------------------------------------------
 
+
 func _process_assist(dt: float) -> void:
 	# Tap: pass cargo to a partner in reach, else ping. Hold together with the
 	# partner on a full charge: Sync Burst. Hold alone: recall.
@@ -293,8 +333,12 @@ func _process_assist(dt: float) -> void:
 	if Input.is_action_pressed(key):
 		assist_hold += dt
 		var p := partner()
-		if game.burst_ready() and assist_hold >= Game.BURST_HOLD and p.assist_armed \
-				and p.assist_hold >= Game.BURST_HOLD:
+		if (
+			game.burst_ready()
+			and assist_hold >= Game.BURST_HOLD
+			and p.assist_armed
+			and p.assist_hold >= Game.BURST_HOLD
+		):
 			game.sync_burst()
 		elif assist_hold >= RECALL_HOLD:
 			assist_armed = false
@@ -352,6 +396,7 @@ func _try_recall() -> void:
 
 # --- digging -----------------------------------------------------------------
 
+
 func _try_dig(dir: Vector2i) -> void:
 	var target := world.cell_of(position) + dir
 	var t := world.get_tile(target)
@@ -370,7 +415,7 @@ func _try_dig(dir: Vector2i) -> void:
 
 func _process_dig(dt: float) -> void:
 	var t := world.get_tile(dig_cell)
-	if t == World.AIR: # partner (or a blast) got there first
+	if t == World.AIR:  # partner (or a blast) got there first
 		state = State.NORMAL
 		return
 	dig_t += dt * drill_power() / (DIG_BASE * world.hardness(t))
@@ -398,8 +443,11 @@ func _finish_dig(t: int, target: Vector2) -> void:
 			var double := game.has_relic("lucky") and randf() < 0.25 and cargo.size() < cargo_cap()
 			if double:
 				cargo.append(t)
-			game.fx.text(target + Vector2(0, -20), "+%s%s" % [World.NAMES[t], " x2" if double else ""],
-				World.GEM_COLOR[t])
+			game.fx.text(
+				target + Vector2(0, -20),
+				"+%s%s" % [World.NAMES[t], " x2" if double else ""],
+				World.GEM_COLOR[t]
+			)
 			game.fx.burst(target, World.GEM_COLOR[t], 6, 110.0)
 		else:
 			say("Cargo full! Head back to the depot.")
@@ -416,6 +464,7 @@ func _finish_dig(t: int, target: Vector2) -> void:
 
 # --- depot menu ----------------------------------------------------------------
 
+
 func _process_menu() -> void:
 	velocity = Vector2.ZERO
 	var n := game.menu_items(self).size()
@@ -425,11 +474,15 @@ func _process_menu() -> void:
 		menu_index = (menu_index + 1) % n
 	if Input.is_action_just_pressed(prefix + "action"):
 		game.buy(self, menu_index)
-	if Input.is_action_just_pressed(prefix + "left") or Input.is_action_just_pressed(prefix + "right"):
+	if (
+		Input.is_action_just_pressed(prefix + "left")
+		or Input.is_action_just_pressed(prefix + "right")
+	):
 		state = State.NORMAL
 
 
 # --- resources, damage, downed & rescue ------------------------------------------
+
 
 func _burn(amount: float) -> void:
 	if game.bursting():
@@ -559,6 +612,7 @@ func _use_charge() -> void:
 
 # --- drawing -------------------------------------------------------------------
 
+
 func _draw() -> void:
 	var shake := Vector2.ZERO
 	if state == State.DIGGING or ram_t > 0.0:
@@ -573,7 +627,9 @@ func _draw() -> void:
 
 	if game.bursting():
 		var aura := 0.5 + 0.3 * sin(anim * 14.0)
-		b.arc(Vector2.ZERO, 24.0 + sin(anim * 9.0) * 2.0, 0, TAU, 24, Color(1.0, 0.82, 0.4, aura), 3.0)
+		b.arc(
+			Vector2.ZERO, 24.0 + sin(anim * 9.0) * 2.0, 0, TAU, 24, Color(1.0, 0.82, 0.4, aura), 3.0
+		)
 		b.circle(Vector2.ZERO, 22.0, Color(1.0, 0.82, 0.4, 0.14))
 	if carrying_core:
 		var glow := 0.25 + 0.1 * sin(anim * 5.0)
@@ -591,22 +647,45 @@ func _draw() -> void:
 			var r2 := reach * k.x
 			var spread := r2 * k.y
 			var near := Color(1.0, 0.95, 0.7, k.z)
-			b.convex_shaded(PackedVector2Array([src + Vector2(0, -2), src + Vector2(r2 * f, -spread),
-				src + Vector2(r2 * f, spread), src + Vector2(0, 2)]), PackedColorArray([near, far, far, near]))
+			b.convex_shaded(
+				PackedVector2Array(
+					[
+						src + Vector2(0, -2),
+						src + Vector2(r2 * f, -spread),
+						src + Vector2(r2 * f, spread),
+						src + Vector2(0, 2)
+					]
+				),
+				PackedColorArray([near, far, far, near])
+			)
 		b.circle(src, 2.5, Color(1.0, 0.97, 0.8, 0.9))
 		b.circle(src, 5.0, Color(1.0, 0.95, 0.7, 0.18))
 
 	if thrusting and state == State.NORMAL:
 		var fl := 8.0 + sin(anim * 45.0) * 3.0 + 2.0 * levels["thruster"]
 		for sx: float in [-8.0, 8.0]:
-			b.tri(Vector2(sx - 5, 12), Vector2(sx + 5, 12), Vector2(sx, 12 + fl + 5), Color(1.0, 0.45, 0.1, 0.55))
-			b.tri(Vector2(sx - 4, 12), Vector2(sx + 4, 12), Vector2(sx, 12 + fl + 2), Color("ff9f1c"))
-			b.tri(Vector2(sx - 2, 12), Vector2(sx + 2, 12), Vector2(sx, 12 + fl * 0.6), Color("fff3b0"))
+			b.tri(
+				Vector2(sx - 5, 12),
+				Vector2(sx + 5, 12),
+				Vector2(sx, 12 + fl + 5),
+				Color(1.0, 0.45, 0.1, 0.55)
+			)
+			b.tri(
+				Vector2(sx - 4, 12), Vector2(sx + 4, 12), Vector2(sx, 12 + fl + 2), Color("ff9f1c")
+			)
+			b.tri(
+				Vector2(sx - 2, 12),
+				Vector2(sx + 2, 12),
+				Vector2(sx, 12 + fl * 0.6),
+				Color("fff3b0")
+			)
 
 	var busy := state == State.DIGGING or ram_t > 0.0
 	var spin := fmod(anim * (12.0 if busy else 2.0), 1.0)
-	var drilling_down := (state == State.DIGGING and dig_dir == Vector2i.DOWN) \
+	var drilling_down := (
+		(state == State.DIGGING and dig_dir == Vector2i.DOWN)
 		or (state == State.NORMAL and Input.is_action_pressed(prefix + "down"))
+	)
 	if drilling_down:
 		_draw_drill(Vector2(0, 12), Vector2.DOWN, spin)
 	else:
@@ -630,12 +709,22 @@ func _draw() -> void:
 	# Fuel tank on the back grows with tank upgrades.
 	var tank_h := 7.0 + 1.5 * levels["tank"]
 	var tank_x := -16.0 if f > 0.0 else 12.0
-	b.rect(Rect2(tank_x, 4.0 - tank_h, 4, tank_h), Color("6c757d") if not downed else Color("3a3d40"))
+	b.rect(
+		Rect2(tank_x, 4.0 - tank_h, 4, tank_h), Color("6c757d") if not downed else Color("3a3d40")
+	)
 	b.rect(Rect2(tank_x, 4.0 - tank_h, 4, 2), Color("adb5bd") if not downed else Color("3a3d40"))
 
 	# Hull.
-	var hull_poly := PackedVector2Array([Vector2(-12, 6), Vector2(-12, -8), Vector2(-9, -11),
-		Vector2(9, -11), Vector2(12, -8), Vector2(12, 6)])
+	var hull_poly := PackedVector2Array(
+		[
+			Vector2(-12, 6),
+			Vector2(-12, -8),
+			Vector2(-9, -11),
+			Vector2(9, -11),
+			Vector2(12, -8),
+			Vector2(12, 6)
+		]
+	)
 	b.convex(hull_poly, body)
 	b.rect(Rect2(-11, -10, 22, 3), lite)
 	b.rect(Rect2(-12, 1, 24, 5), dark)
@@ -668,7 +757,9 @@ func _draw() -> void:
 	# A battered hull smokes.
 	if not downed and hull < max_hull() * 0.3:
 		for i in 2:
-			var sp := Vector2(sin(anim * 3.0 + i * 2.0) * 4.0 - 9 * f, -18.0 - fmod(anim * 26.0 + i * 11.0, 22.0))
+			var sp := Vector2(
+				sin(anim * 3.0 + i * 2.0) * 4.0 - 9 * f, -18.0 - fmod(anim * 26.0 + i * 11.0, 22.0)
+			)
 			b.circle(sp, 3.5, Color(0.2, 0.2, 0.2, 0.45))
 
 	if downed:
@@ -678,15 +769,31 @@ func _draw() -> void:
 		if fmod(anim, 0.8) < 0.4:
 			b.circle(Vector2(0, -13), 3.5, Color("ff595e"))
 		if rescue_t > 0.0:
-			b.arc(Vector2.ZERO, 22.0, -PI / 2, -PI / 2 + TAU * rescue_t / RESCUE_TIME, 24,
-				Color("80ed99"), 3.0)
+			b.arc(
+				Vector2.ZERO,
+				22.0,
+				-PI / 2,
+				-PI / 2 + TAU * rescue_t / RESCUE_TIME,
+				24,
+				Color("80ed99"),
+				3.0
+			)
 
 	b.flush(get_canvas_item())
 	var font := ThemeDB.fallback_font
 	var tag := label if not downed else "%s  %ds" % [label, ceili(down_timer)]
-	draw_string(font, Vector2(-29, -23), tag, HORIZONTAL_ALIGNMENT_CENTER, 60, 12, Color(0, 0, 0, 0.7))
-	draw_string(font, Vector2(-30, -24), tag, HORIZONTAL_ALIGNMENT_CENTER, 60, 12,
-		body_color.lightened(0.35) if not downed else Color("ff6b6b"))
+	draw_string(
+		font, Vector2(-29, -23), tag, HORIZONTAL_ALIGNMENT_CENTER, 60, 12, Color(0, 0, 0, 0.7)
+	)
+	draw_string(
+		font,
+		Vector2(-30, -24),
+		tag,
+		HORIZONTAL_ALIGNMENT_CENTER,
+		60,
+		12,
+		body_color.lightened(0.35) if not downed else Color("ff6b6b")
+	)
 
 
 func _draw_drill(base: Vector2, dir: Vector2, spin: float) -> void:

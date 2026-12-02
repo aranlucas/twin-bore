@@ -40,7 +40,9 @@ func _ready() -> void:
 
 func burst(pos: Vector2, color: Color, n: int, speed := 120.0) -> void:
 	for i in n:
-		var v := Vector2.from_angle(randf() * TAU) * randf_range(speed * 0.3, speed) + Vector2(0, -40)
+		var v := (
+			Vector2.from_angle(randf() * TAU) * randf_range(speed * 0.3, speed) + Vector2(0, -40)
+		)
 		var life := randf_range(0.3, 0.8)
 		_pos.append(pos)
 		_vel.append(v)
@@ -49,7 +51,7 @@ func burst(pos: Vector2, color: Color, n: int, speed := 120.0) -> void:
 		_color.append(color)
 		_size.append(randf_range(2.0, 4.5))
 	var extra := _pos.size() - MAX_PARTS
-	if extra > 0: # drop the oldest
+	if extra > 0:  # drop the oldest
 		_pos = _pos.slice(extra)
 		_vel = _vel.slice(extra)
 		_life = _life.slice(extra)
@@ -153,7 +155,9 @@ func _draw() -> void:
 		var f := 1.0 - _ring_life[i] / RING_LIFE
 		var c := _ring_color[i]
 		c.a = (1.0 - f) * 0.8
-		draw_arc(_ring_pos[i], _ring_radius[i] * (0.15 + 0.85 * f), 0, TAU, 32, c, 4.0 * (1.0 - f) + 1.0)
+		draw_arc(
+			_ring_pos[i], _ring_radius[i] * (0.15 + 0.85 * f), 0, TAU, 32, c, 4.0 * (1.0 - f) + 1.0
+		)
 	# Plain rects batch natively, so particles stay on draw_rect().
 	for i in _pos.size():
 		var s := _size[i] * clampf(_life[i] / _max_life[i] * 1.6, 0.3, 1.0)
@@ -167,5 +171,7 @@ func _draw() -> void:
 		c.a = clampf(_text_life[i], 0.0, 1.0)
 		var pos := _text_pos[i] - Vector2(80, 0)
 		var s := _text_str[i]
-		draw_string(font, pos + Vector2(1, 1), s, HORIZONTAL_ALIGNMENT_CENTER, 160, 14, Color(0, 0, 0, c.a))
+		draw_string(
+			font, pos + Vector2(1, 1), s, HORIZONTAL_ALIGNMENT_CENTER, 160, 14, Color(0, 0, 0, c.a)
+		)
 		draw_string(font, pos, s, HORIZONTAL_ALIGNMENT_CENTER, 160, 14, c)

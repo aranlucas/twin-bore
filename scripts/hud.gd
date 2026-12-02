@@ -44,7 +44,7 @@ var _scan_t := 0.0
 var _b := TriBatch.new()
 var _text_pos := PackedVector2Array()
 var _text_str := PackedStringArray()
-var _text_fmt := PackedInt32Array() # font size << 2 | horizontal alignment
+var _text_fmt := PackedInt32Array()  # font size << 2 | horizontal alignment
 var _text_width := PackedFloat32Array()
 var _text_color := PackedColorArray()
 
@@ -84,14 +84,18 @@ func darkness() -> float:
 	var rows := maxf(0.0, rig.position.y / World.TILE)
 	if game.world.level == 0:
 		return clampf((rows - 3.0) / 120.0, 0.0, 0.93)
-	return clampf(0.5 + rows / 90.0, 0.0, 0.95) # the Hollow has no sun at all
+	return clampf(0.5 + rows / 90.0, 0.0, 0.95)  # the Hollow has no sun at all
 
 
 func _scan_lights() -> void:
 	var half := size / cam.zoom * 0.5 / World.TILE
 	var c := cam.get_screen_center_position() / World.TILE
-	var rect := Rect2i(floori(c.x - half.x) - 3, floori(c.y - half.y) - 3, ceili(half.x * 2.0) + 6,
-		ceili(half.y * 2.0) + 6)
+	var rect := Rect2i(
+		floori(c.x - half.x) - 3,
+		floori(c.y - half.y) - 3,
+		ceili(half.x * 2.0) + 6,
+		ceili(half.y * 2.0) + 6
+	)
 	tile_lights = game.world.lights_in(rect, game.has_relic("lens"), MAX_LIGHTS - 5)
 
 
@@ -109,7 +113,7 @@ func _update_darkness() -> void:
 	arr.append(Vector4(pp.x, pp.y, 150.0 * p.lamp(), 0.9 if p.state != Rig.State.DOWNED else 0.5))
 	if game.world.level > 0:
 		var dp := to_screen(game.world.depot_rect().get_center() + Vector2(0, -40))
-		arr.append(Vector4(dp.x, dp.y, 330.0 * z, 0.85)) # the depot's floodlights
+		arr.append(Vector4(dp.x, dp.y, 330.0 * z, 0.85))  # the depot's floodlights
 	if game.warden != null:
 		var wp := to_screen(game.warden.position)
 		arr.append(Vector4(wp.x, wp.y, (320.0 if game.warden.awake() else 150.0) * z, 0.9))
@@ -122,7 +126,9 @@ func _update_darkness() -> void:
 	dark_mat.set_shader_parameter("count", n)
 	dark_mat.set_shader_parameter("dark", dark)
 	dark_mat.set_shader_parameter("size", size)
-	dark_mat.set_shader_parameter("glow_y", to_screen(Vector2(0, game.magma_y)).y if game.magma_visible() else 100000.0)
+	dark_mat.set_shader_parameter(
+		"glow_y", to_screen(Vector2(0, game.magma_y)).y if game.magma_visible() else 100000.0
+	)
 
 
 func _draw() -> void:
@@ -139,18 +145,49 @@ func _draw() -> void:
 		_layer()
 		_draw_menu(sz)
 	elif rig.at_depot and rig.state == Rig.State.NORMAL:
-		_center_text(sz.y - 70, "DEPOT  -  press [%s] to shop" % rig.action_key, 16, Color("ffd166"))
-	elif game.gate_open() and absf(rig.position.x - game.gate.center().x) < 200.0 and rig.position.y < 0.0:
-		_center_text(sz.y - 70, "THE GATE  -  both rigs on the glowing pads to descend" if game.gate_charge <= 0.0 \
-			else "HOLD...  %d%%" % int(game.gate_charge * 100.0), 16, Color("e0aaff"))
+		_center_text(
+			sz.y - 70, "DEPOT  -  press [%s] to shop" % rig.action_key, 16, Color("ffd166")
+		)
+	elif (
+		game.gate_open()
+		and absf(rig.position.x - game.gate.center().x) < 200.0
+		and rig.position.y < 0.0
+	):
+		_center_text(
+			sz.y - 70,
+			(
+				"THE GATE  -  both rigs on the glowing pads to descend"
+				if game.gate_charge <= 0.0
+				else "HOLD...  %d%%" % int(game.gate_charge * 100.0)
+			),
+			16,
+			Color("e0aaff")
+		)
 	elif rig.at_lift and rig.state == Rig.State.NORMAL:
-		_center_text(sz.y - 70, "LIFT STATION  -  press [%s] to ride up to the depot" % rig.action_key, 16, Color("80ed99"))
+		_center_text(
+			sz.y - 70,
+			"LIFT STATION  -  press [%s] to ride up to the depot" % rig.action_key,
+			16,
+			Color("80ed99")
+		)
 	if rig.state == Rig.State.DOWNED:
 		_layer()
 		_panel(Rect2(sz.x * 0.5 - 190, sz.y * 0.62, 380, 64), 0.7)
-		_center_text(sz.y * 0.62 + 26, "DOWN: %s  %ds" % [rig.down_reason, ceili(rig.down_timer)], 18, Color("ff6b6b"))
-		_center_text(sz.y * 0.62 + 50, "%s can revive you. [%s] ping for help   [%s] call the tow" \
-			% [rig.partner().label, rig.assist_key, rig.action_key], 12, Color("e0e1dd"))
+		_center_text(
+			sz.y * 0.62 + 26,
+			"DOWN: %s  %ds" % [rig.down_reason, ceili(rig.down_timer)],
+			18,
+			Color("ff6b6b")
+		)
+		_center_text(
+			sz.y * 0.62 + 50,
+			(
+				"%s can revive you. [%s] ping for help   [%s] call the tow"
+				% [rig.partner().label, rig.assist_key, rig.action_key]
+			),
+			12,
+			Color("e0e1dd")
+		)
 
 	if rig.msg_t > 0.0 and not game.show_end:
 		var a := clampf(rig.msg_t * 2.0, 0.0, 1.0)
@@ -172,26 +209,54 @@ func _draw() -> void:
 		_layer()
 		_panel(Rect2(sz.x * 0.5 - 230, y, 460, 108), a2 * 0.65)
 		_center_text(y + 30, "TWIN BORE", 24, Color(1, 0.84, 0.4, a2))
-		_center_text(y + 56, "Dig, haul ore to the DEPOT, upgrade your rig.", 14, Color(1, 1, 1, a2))
-		_center_text(y + 76, "Stay close to LINK up: teamwork levels up your Sync perks.", 14, Color(1, 1, 1, a2))
-		_center_text(y + 96, "Open the twin vaults. Bring home the Ancient Core.", 14, Color(1, 1, 1, a2))
+		_center_text(
+			y + 56, "Dig, haul ore to the DEPOT, upgrade your rig.", 14, Color(1, 1, 1, a2)
+		)
+		_center_text(
+			y + 76,
+			"Stay close to LINK up: teamwork levels up your Sync perks.",
+			14,
+			Color(1, 1, 1, a2)
+		)
+		_center_text(
+			y + 96, "Open the twin vaults. Bring home the Ancient Core.", 14, Color(1, 1, 1, a2)
+		)
 
-	var help := "WASD move/dig   F blast/shop/lift   G pass/ping (hold: recall)" if rig.prefix == "p1_" \
+	var help := (
+		"WASD move/dig   F blast/shop/lift   G pass/ping (hold: recall)"
+		if rig.prefix == "p1_"
 		else "Arrows move/dig   / blast/shop/lift   . pass/ping (hold: recall)"
+	)
 	_text(Vector2(14, sz.y - 14), help, 12, Color(1, 1, 1, 0.55))
 
 	if game.burst_ready() and rig.state == Rig.State.NORMAL:
-		_center_text(sz.y * 0.72, "SYNC BURST READY  -  both hold [%s] + [%s]" % [game.rigs[0].assist_key,
-			game.rigs[1].assist_key], 15, Color("ffd166") if fmod(game.elapsed, 0.6) < 0.4 else Color("fff3b0"))
+		_center_text(
+			sz.y * 0.72,
+			(
+				"SYNC BURST READY  -  both hold [%s] + [%s]"
+				% [game.rigs[0].assist_key, game.rigs[1].assist_key]
+			),
+			15,
+			Color("ffd166") if fmod(game.elapsed, 0.6) < 0.4 else Color("fff3b0")
+		)
 	elif game.bursting():
 		_center_text(sz.y * 0.72, "SYNC BURST  %ds" % ceili(game.burst_t), 15, Color("ffd166"))
 	if game.magma_active:
 		var gap := int((game.magma_y - rig.position.y) / World.TILE * World.METERS_PER_TILE)
 		var hot := gap < 60
-		_center_text(sz.y - 96, "MAGMA %d m below" % maxi(gap, 0) if gap > 0 else "IN THE MAGMA!", 18,
-			Color("ff595e") if hot and fmod(game.elapsed, 0.4) < 0.2 else Color("ffb703"))
+		_center_text(
+			sz.y - 96,
+			"MAGMA %d m below" % maxi(gap, 0) if gap > 0 else "IN THE MAGMA!",
+			18,
+			Color("ff595e") if hot and fmod(game.elapsed, 0.4) < 0.2 else Color("ffb703")
+		)
 	elif game.won and not game.core_recovered:
-		_center_text(sz.y - 40, "$%s banked - the Core awaits below" % Game.fmt(Game.GOAL), 14, Color("ffd166"))
+		_center_text(
+			sz.y - 40,
+			"$%s banked - the Core awaits below" % Game.fmt(Game.GOAL),
+			14,
+			Color("ffd166")
+		)
 
 	if game.show_end:
 		_layer()
@@ -206,27 +271,50 @@ func _draw() -> void:
 
 func _draw_gauges() -> void:
 	_panel(Rect2(10, 10, 236, 142))
-	_b.rect(Rect2(10, 18, 3, 126), rig.body_color) # this player's colour down the edge
+	_b.rect(Rect2(10, 18, 3, 126), rig.body_color)  # this player's colour down the edge
 	_text(Vector2(22, 34), rig.label, 20, rig.body_color.lightened(0.25))
 	_text(Vector2(62, 33), "Depth %d m" % game.depth_m(rig.position), 15, Color.WHITE)
 	if rig.position.y / World.TILE >= game.world.heat_row and not rig.heat_shield:
-		_text(Vector2(190, 33), "HOT", 15, Color("ff6d00") if fmod(game.elapsed, 0.6) < 0.3 else Color("ffd166"))
+		_text(
+			Vector2(190, 33),
+			"HOT",
+			15,
+			Color("ff6d00") if fmod(game.elapsed, 0.6) < 0.3 else Color("ffd166")
+		)
 	var fr := rig.fuel / rig.max_fuel()
-	_bar(Rect2(22, 44, 212, 16), fr, Color("ffb703") if fr > 0.25 else Color("e63946"),
-		"FUEL  %d / %d" % [int(rig.fuel), int(rig.max_fuel())], fr <= 0.25)
+	_bar(
+		Rect2(22, 44, 212, 16),
+		fr,
+		Color("ffb703") if fr > 0.25 else Color("e63946"),
+		"FUEL  %d / %d" % [int(rig.fuel), int(rig.max_fuel())],
+		fr <= 0.25
+	)
 	var hr := rig.hull / rig.max_hull()
-	_bar(Rect2(22, 66, 212, 16), hr, Color("52b788") if hr > 0.3 else Color("e63946"),
-		"HULL  %d / %d" % [int(rig.hull), int(rig.max_hull())], hr <= 0.3)
+	_bar(
+		Rect2(22, 66, 212, 16),
+		hr,
+		Color("52b788") if hr > 0.3 else Color("e63946"),
+		"HULL  %d / %d" % [int(rig.hull), int(rig.max_hull())],
+		hr <= 0.3
+	)
 	var full := rig.cargo.size() >= rig.cargo_cap()
-	_text(Vector2(22, 102), "CARGO %d/%d" % [rig.cargo.size(), rig.cargo_cap()], 14,
-		Color("ff6b6b") if full else Color("e0e1dd"))
+	_text(
+		Vector2(22, 102),
+		"CARGO %d/%d" % [rig.cargo.size(), rig.cargo_cap()],
+		14,
+		Color("ff6b6b") if full else Color("e0e1dd")
+	)
 	var cx := 118.0
 	for i in mini(rig.cargo.size(), 16):
 		var gem: Color = World.GEM_COLOR[rig.cargo[i]]
 		@warning_ignore("integer_division")
 		var gp := Vector2(cx + (i % 8) * 14 + 5, 96 + (i / 8) * 12)
-		_b.convex(PackedVector2Array([gp + Vector2(0, -5), gp + Vector2(5, 0), gp + Vector2(0, 5),
-			gp + Vector2(-5, 0)]), gem)
+		_b.convex(
+			PackedVector2Array(
+				[gp + Vector2(0, -5), gp + Vector2(5, 0), gp + Vector2(0, 5), gp + Vector2(-5, 0)]
+			),
+			gem
+		)
 		_b.line(gp + Vector2(-3, -1), gp + Vector2(0, -4), gem.lightened(0.6), 1.0)
 	if rig.carrying_core:
 		_text(Vector2(22, 120), "CARRYING THE CORE", 13, Color("ff9e00"))
@@ -240,13 +328,21 @@ func _draw_team(sz: Vector2) -> void:
 	_panel(br)
 	var x := br.position.x + 12
 	_text(Vector2(x, 34), "TEAM $" + Game.fmt(game.bank), 18, Color("ffd166"))
-	_bar(Rect2(x, 42, 202, 8), clampf(float(game.bank) / Game.GOAL, 0.0, 1.0), Color("ffd166"), "", false)
+	_bar(
+		Rect2(x, 42, 202, 8),
+		clampf(float(game.bank) / Game.GOAL, 0.0, 1.0),
+		Color("ffd166"),
+		"",
+		false
+	)
 
 	# Sync level.
 	var lv := game.sync_level
 	var cur: int = Game.SYNC_XP[lv]
 	var nxt: int = Game.SYNC_XP[mini(lv + 1, Game.SYNC_XP.size() - 1)]
-	var ratio := 1.0 if lv >= Game.SYNC_XP.size() - 1 else float(game.sync_xp - cur) / float(nxt - cur)
+	var ratio := (
+		1.0 if lv >= Game.SYNC_XP.size() - 1 else float(game.sync_xp - cur) / float(nxt - cur)
+	)
 	_text(Vector2(x, 70), "SYNC Lv%d" % lv, 15, Color("c77dff"))
 	var link_s := "LINKED" if game.linked else "unlinked"
 	_text(Vector2(x + 120, 70), link_s, 13, Color("80ed99") if game.linked else Color("8d99ae"))
@@ -268,20 +364,40 @@ func _draw_team(sz: Vector2) -> void:
 	else:
 		var full := game.sync_charge >= Game.CHARGE_MAX
 		_text(Vector2(x, 113), "Burst", 12, Color("ffd166") if full else Color("adb5bd"))
-		_bar(cr, game.sync_charge / Game.CHARGE_MAX, Color("ffd166") if full else Color("9d7bd8"), "", full)
+		_bar(
+			cr,
+			game.sync_charge / Game.CHARGE_MAX,
+			Color("ffd166") if full else Color("9d7bd8"),
+			"",
+			full
+		)
 
 	# Depot order.
 	var order := game.contract
-	_text(Vector2(x, 121 + y_off), "Order: %d/%d %s" % [order.have, order.need,
-		World.NAMES[order.ore]], 13, World.GEM_COLOR[order.ore])
+	_text(
+		Vector2(x, 121 + y_off),
+		"Order: %d/%d %s" % [order.have, order.need, World.NAMES[order.ore]],
+		13,
+		World.GEM_COLOR[order.ore]
+	)
 	_text(Vector2(x + 150, 121 + y_off), "+$" + Game.fmt(order.reward), 13, Color("ffd166"))
 
 	# Friendly rivalry.
 	var a := game.rigs[0]
 	var b := game.rigs[1]
 	var lead := "" if a.earned == b.earned else (a.label if a.earned > b.earned else b.label)
-	_text(Vector2(x, 145 + y_off), "%s $%s" % [a.label + ("*" if lead == a.label else ""), Game.fmt(a.earned)], 12, a.body_color.lightened(0.2))
-	_text(Vector2(x + 104, 145 + y_off), "%s $%s" % [b.label + ("*" if lead == b.label else ""), Game.fmt(b.earned)], 12, b.body_color.lightened(0.2))
+	_text(
+		Vector2(x, 145 + y_off),
+		"%s $%s" % [a.label + ("*" if lead == a.label else ""), Game.fmt(a.earned)],
+		12,
+		a.body_color.lightened(0.2)
+	)
+	_text(
+		Vector2(x + 104, 145 + y_off),
+		"%s $%s" % [b.label + ("*" if lead == b.label else ""), Game.fmt(b.earned)],
+		12,
+		b.body_color.lightened(0.2)
+	)
 
 	# Relics: four sockets, filled as they're found.
 	_text(Vector2(x, 172 + y_off), "Relics", 12, Color("adb5bd"))
@@ -291,8 +407,12 @@ func _draw_team(sz: Vector2) -> void:
 		i += 1
 		var has := game.has_relic(id)
 		var col: Color = Game.RELICS[id][2] if has else Color(1, 1, 1, 0.14)
-		_b.convex(PackedVector2Array([c + Vector2(0, -8), c + Vector2(7, 0), c + Vector2(0, 8),
-			c + Vector2(-7, 0)]), col)
+		_b.convex(
+			PackedVector2Array(
+				[c + Vector2(0, -8), c + Vector2(7, 0), c + Vector2(0, 8), c + Vector2(-7, 0)]
+			),
+			col
+		)
 		if has:
 			_b.line(c + Vector2(-4, -2), c + Vector2(0, -6), Color.WHITE, 1.5)
 
@@ -336,13 +456,21 @@ func _draw_depth_map(sz: Vector2) -> void:
 		_b.rect(Rect2(x, my, 10, bot - my), Color(1.0, 0.4, 0.05, 0.85))
 		_b.line(Vector2(x - 3, my), Vector2(x + 13, my), Color("ffd166"), 2.0)
 	_b.rect_outline(Rect2(x, top, 10, span), Color(1, 1, 1, 0.3), 1.0)
-	_b.rect(Rect2(x - 3, top - 5, 16, 4), Color("ffd166")) # the depot
+	_b.rect(Rect2(x - 3, top - 5, 16, 4), Color("ffd166"))  # the depot
 	for r in game.rigs:
 		var ry := top + span * clampf(r.position.y / (w.h * World.TILE), 0.0, 1.0)
 		var px := x + 12.0 if r == rig else x - 2.0
 		var dirx := 1.0 if r == rig else -1.0
-		_b.convex(PackedVector2Array([Vector2(px, ry), Vector2(px + 7.0 * dirx, ry - 5.0),
-			Vector2(px + 7.0 * dirx, ry + 5.0)]), r.body_color if r.state != Rig.State.DOWNED else Color("ff595e"))
+		_b.convex(
+			PackedVector2Array(
+				[
+					Vector2(px, ry),
+					Vector2(px + 7.0 * dirx, ry - 5.0),
+					Vector2(px + 7.0 * dirx, ry + 5.0)
+				]
+			),
+			r.body_color if r.state != Rig.State.DOWNED else Color("ff595e")
+		)
 
 
 func _draw_warden_bar(sz: Vector2) -> void:
@@ -364,7 +492,11 @@ func _draw_warden_bar(sz: Vector2) -> void:
 			fill = clampf(wd.hp / Warden.PHASE_HP, 0.0, 1.0)
 		_b.rect(Rect2(sr.position, Vector2(sr.size.x * fill, sr.size.y)), Warden.PHASE_COLOR[i])
 		_b.rect_outline(sr, Color(1, 1, 1, 0.3), 1.0)
-	var tip := "shield up: hold both lit switches" if wd.state == Warden.S.SHIELDED else "STUNNED - ram it!  %ds" % ceili(wd.stun_t)
+	var tip := (
+		"shield up: hold both lit switches"
+		if wd.state == Warden.S.SHIELDED
+		else "STUNNED - ram it!  %ds" % ceili(wd.stun_t)
+	)
 	if wd.state == Warden.S.DYING:
 		tip = ""
 	_text_c(Rect2(r.position + Vector2(0, 30), Vector2(w, 0)), tip, 12, Color("e0e1dd"))
@@ -386,7 +518,9 @@ func _draw_end(sz: Vector2) -> void:
 	var clock := "%d:%02d:%02d" % [t / 3600, (t / 60) % 60, t % 60]
 	var rows: Array[PackedStringArray] = [
 		PackedStringArray(["Time", clock]),
-		PackedStringArray(["Deepest dig", "%s m" % Game.fmt(game.deepest_row * World.METERS_PER_TILE)]),
+		PackedStringArray(
+			["Deepest dig", "%s m" % Game.fmt(game.deepest_row * World.METERS_PER_TILE)]
+		),
 		PackedStringArray(["Team earnings", "$" + Game.fmt(st.income)]),
 		PackedStringArray(["Depot orders filled", str(game.contracts_done)]),
 		PackedStringArray(["Vaults opened", str(st.vaults)]),
@@ -406,16 +540,29 @@ func _draw_end(sz: Vector2) -> void:
 		var px: float = r.position.x + (40.0 if p == p1 else w * 0.5 + 20.0)
 		var c := p.body_color.lightened(0.2)
 		c.a = a
-		_text(Vector2(px, ey), "%s  $%s%s" % [p.label, Game.fmt(p.earned), "  top earner" if lead == p.label else ""], 14, c)
+		_text(
+			Vector2(px, ey),
+			"%s  $%s%s" % [p.label, Game.fmt(p.earned), "  top earner" if lead == p.label else ""],
+			14,
+			c
+		)
 	if game.end_t > 2.5:
-		_center_text(r.end.y - 16, "[%s] keep digging" % rig.action_key, 13, Color(1, 1, 1, 0.5 + 0.4 * sin(game.elapsed * 4.0)))
+		_center_text(
+			r.end.y - 16,
+			"[%s] keep digging" % rig.action_key,
+			13,
+			Color(1, 1, 1, 0.5 + 0.4 * sin(game.elapsed * 4.0))
+		)
 
 
 ## Edge-of-screen arrows pointing at the partner and their pings.
 func _draw_locators(sz: Vector2) -> void:
 	var p := rig.partner()
 	var downed := p.state == Rig.State.DOWNED
-	var txt := "%s %dm" % [p.label, int(rig.position.distance_to(p.position) / World.TILE * World.METERS_PER_TILE)]
+	var txt := (
+		"%s %dm"
+		% [p.label, int(rig.position.distance_to(p.position) / World.TILE * World.METERS_PER_TILE)]
+	)
 	if downed:
 		txt = "%s DOWN %ds" % [p.label, ceili(p.down_timer)]
 	_edge_marker(sz, p.position, Color("ff595e") if downed else p.body_color, txt, downed)
@@ -431,13 +578,19 @@ func _edge_marker(sz: Vector2, world_pos: Vector2, col: Color, txt: String, blin
 	if Rect2(Vector2.ZERO, sz).grow(-8).has_point(sp):
 		return
 	var dir := (sp - sz * 0.5).normalized()
-	var pt := Vector2(clampf(sp.x, inset.position.x, inset.end.x), clampf(sp.y, inset.position.y, inset.end.y))
+	var pt := Vector2(
+		clampf(sp.x, inset.position.x, inset.end.x), clampf(sp.y, inset.position.y, inset.end.y)
+	)
 	var c := col
 	if blink and fmod(game.elapsed, 0.5) < 0.25:
 		c = col.lightened(0.5)
 	var perp := dir.orthogonal()
-	_b.convex(PackedVector2Array([pt + dir * 14.0, pt - dir * 6.0 + perp * 9.0,
-		pt - dir * 6.0 - perp * 9.0]), c)
+	_b.convex(
+		PackedVector2Array(
+			[pt + dir * 14.0, pt - dir * 6.0 + perp * 9.0, pt - dir * 6.0 - perp * 9.0]
+		),
+		c
+	)
 	var tp := pt - dir * 22.0 + Vector2(-50, 5)
 	_text_c(Rect2(tp, Vector2(100, 0)), txt, 12, c)
 
@@ -466,7 +619,9 @@ func _draw_menu(sz: Vector2) -> void:
 		if lift:
 			col = Color("80ed99")
 		_text(Vector2(r.position.x + 30, y), it.label, 15, col)
-		var cost_s := "--" if cost < 0 else ("full" if cost == 0 and service else "$" + Game.fmt(cost))
+		var cost_s := (
+			"--" if cost < 0 else ("full" if cost == 0 and service else "$" + Game.fmt(cost))
+		)
 		var cost_c := Color("ffd166") if afford else Color("8d99ae")
 		if lift:
 			cost_s = "free"
@@ -475,7 +630,11 @@ func _draw_menu(sz: Vector2) -> void:
 			cost_s = "reach " + lock
 			cost_c = Color("ff8fa3")
 		_text(Vector2(r.position.x + w - 110, y), cost_s, 14, cost_c)
-	var keys := "W/S pick   F buy   A/D leave" if rig.prefix == "p1_" else "Up/Down pick   / buy   Left/Right leave"
+	var keys := (
+		"W/S pick   F buy   A/D leave"
+		if rig.prefix == "p1_"
+		else "Up/Down pick   / buy   Left/Right leave"
+	)
 	_text(Vector2(r.position.x + 16, r.end.y - 8), keys, 12, Color("adb5bd"))
 
 
@@ -484,15 +643,29 @@ func _panel(r: Rect2, alpha := 0.55, border := Color(1, 1, 1, 0.1)) -> void:
 	var k := minf(6.0, minf(r.size.x, r.size.y) / 3.0)
 	var a := r.position
 	var b := r.end
-	var pts := PackedVector2Array([Vector2(a.x + k, a.y), Vector2(b.x - k, a.y), Vector2(b.x, a.y + k),
-		Vector2(b.x, b.y - k), Vector2(b.x - k, b.y), Vector2(a.x + k, b.y), Vector2(a.x, b.y - k),
-		Vector2(a.x, a.y + k)])
+	var pts := PackedVector2Array(
+		[
+			Vector2(a.x + k, a.y),
+			Vector2(b.x - k, a.y),
+			Vector2(b.x, a.y + k),
+			Vector2(b.x, b.y - k),
+			Vector2(b.x - k, b.y),
+			Vector2(a.x + k, b.y),
+			Vector2(a.x, b.y - k),
+			Vector2(a.x, a.y + k)
+		]
+	)
 	_b.convex(pts, Color(0.04, 0.04, 0.07, alpha))
-	_b.rect(Rect2(a.x + k, a.y + 1, r.size.x - 2.0 * k, minf(14.0, r.size.y * 0.3)), Color(1, 1, 1, 0.035 * alpha))
+	_b.rect(
+		Rect2(a.x + k, a.y + 1, r.size.x - 2.0 * k, minf(14.0, r.size.y * 0.3)),
+		Color(1, 1, 1, 0.035 * alpha)
+	)
 	var edge := border
 	edge.a *= minf(alpha * 1.6, 1.0)
 	_b.polyline(pts, edge, 2.0 if border.a > 0.5 else 1.0, true)
-	_b.line(Vector2(a.x + k, a.y + 0.5), Vector2(b.x - k, a.y + 0.5), Color(1, 1, 1, 0.22 * alpha), 1.0)
+	_b.line(
+		Vector2(a.x + k, a.y + 0.5), Vector2(b.x - k, a.y + 0.5), Color(1, 1, 1, 0.22 * alpha), 1.0
+	)
 
 
 func _bar(r: Rect2, ratio: float, col: Color, label: String, blink: bool) -> void:
@@ -521,8 +694,9 @@ func _center_text(y: float, s: String, fs: int, col: Color) -> void:
 
 
 ## Queues `s` with its drop shadow, to be drawn by the next _layer().
-func _queue_text(pos: Vector2, s: String, align: HorizontalAlignment, width: float, fs: int,
-		col: Color) -> void:
+func _queue_text(
+	pos: Vector2, s: String, align: HorizontalAlignment, width: float, fs: int, col: Color
+) -> void:
 	_text_pos.append_array([pos + Vector2(1, 1), pos])
 	_text_str.append_array([s, s])
 	_text_fmt.append_array([fs << 2 | align, fs << 2 | align])
@@ -535,8 +709,15 @@ func _layer() -> void:
 	_b.flush(get_canvas_item())
 	for i in _text_pos.size():
 		var f := _text_fmt[i]
-		draw_string(font, _text_pos[i], _text_str[i], (f & 3) as HorizontalAlignment, _text_width[i],
-			f >> 2, _text_color[i])
+		draw_string(
+			font,
+			_text_pos[i],
+			_text_str[i],
+			(f & 3) as HorizontalAlignment,
+			_text_width[i],
+			f >> 2,
+			_text_color[i]
+		)
 	_text_pos.clear()
 	_text_str.clear()
 	_text_fmt.clear()

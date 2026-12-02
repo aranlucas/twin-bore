@@ -2,7 +2,7 @@ class_name Depot
 extends Node2D
 ## The surface trading post that sits on the landing pad.
 
-const BLINK := 1.2 # seconds per beacon cycle, lit for the first half
+const BLINK := 1.2  # seconds per beacon cycle, lit for the first half
 
 var _beacon_on := false
 var _batch := TriBatch.new()
@@ -35,8 +35,17 @@ func _draw() -> void:
 		b.line(Vector2(x0 + i, -92), Vector2(x0 + i, 0), Color("7a8699"), 1.0)
 	b.rect_outline(Rect2(x0, -92, w, 92), Color("495057"), 2.0)
 	# Roof.
-	b.convex(PackedVector2Array([Vector2(x0 - 10, -92), Vector2(x1 + 10, -92),
-		Vector2(x1 - 6, -112), Vector2(x0 + 6, -112)]), Color("9d4edd"))
+	b.convex(
+		PackedVector2Array(
+			[
+				Vector2(x0 - 10, -92),
+				Vector2(x1 + 10, -92),
+				Vector2(x1 - 6, -112),
+				Vector2(x0 + 6, -112)
+			]
+		),
+		Color("9d4edd")
+	)
 	# Sign.
 	var cx := (x0 + x1) * 0.5
 	b.rect(Rect2(cx - 44, -136, 88, 22), Color("240046"))
@@ -56,5 +65,12 @@ func _draw() -> void:
 	b.line(Vector2(x1 - 12, -112), Vector2(x1 - 12, -150), Color("495057"), 2.0)
 	b.circle(Vector2(x1 - 12, -152), 4.0, Color("ff595e") if _beacon_on else Color("6a040f"))
 	b.flush(get_canvas_item())
-	draw_string(ThemeDB.fallback_font, Vector2(cx - 44, -119), "DEPOT", HORIZONTAL_ALIGNMENT_CENTER, 88, 15,
-		Color("ffd166"))
+	draw_string(
+		ThemeDB.fallback_font,
+		Vector2(cx - 44, -119),
+		"DEPOT",
+		HORIZONTAL_ALIGNMENT_CENTER,
+		88,
+		15,
+		Color("ffd166")
+	)

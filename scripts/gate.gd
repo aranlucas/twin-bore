@@ -38,8 +38,9 @@ func _draw() -> void:
 	# Twin pylons.
 	for sx: float in [-1.0, 1.0]:
 		var x: float = c.x + sx * 78.0
-		var pylon := PackedVector2Array([Vector2(x - 12, 0), Vector2(x - 9, -118), Vector2(x + 9, -118),
-			Vector2(x + 12, 0)])
+		var pylon := PackedVector2Array(
+			[Vector2(x - 12, 0), Vector2(x - 9, -118), Vector2(x + 9, -118), Vector2(x + 12, 0)]
+		)
 		b.convex(pylon, stone)
 		b.polyline(pylon, edge, 2.0)
 		for i in 5:
@@ -55,8 +56,15 @@ func _draw() -> void:
 	b.circle(c + Vector2(0, -192), 6.0, Color("ff9e00") if open else Color("3a3446"))
 	if not open:
 		b.flush(get_canvas_item())
-		draw_string(ThemeDB.fallback_font, c + Vector2(-90, -54), "a dead gate", HORIZONTAL_ALIGNMENT_CENTER,
-			180, 12, Color(1, 1, 1, 0.35))
+		draw_string(
+			ThemeDB.fallback_font,
+			c + Vector2(-90, -54),
+			"a dead gate",
+			HORIZONTAL_ALIGNMENT_CENTER,
+			180,
+			12,
+			Color(1, 1, 1, 0.35)
+		)
 		return
 	# The portal: swirling rings that tighten as the rigs charge it.
 	var portal := c + Vector2(0, -92)

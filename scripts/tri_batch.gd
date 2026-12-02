@@ -8,15 +8,15 @@ extends RefCounted
 ## Shapes are painted in the order they are added. Call flush() before drawing
 ## anything textured (text, sprites) that must sit on top, then keep adding.
 
+## Unit circles as triangle fans, by segment count.
+static var _circles: Dictionary[int, PackedVector2Array] = {}
+static var _dot: ImageTexture
+
 ## Applied to every shape as it is added, like CanvasItem.draw_set_transform().
 var xform := Transform2D.IDENTITY
 
 var _points := PackedVector2Array()
 var _colors := PackedColorArray()
-
-## Unit circles as triangle fans, by segment count.
-static var _circles := {}
-static var _dot: ImageTexture
 
 
 ## A white disc on a clear background. Many small circles drawn with
@@ -133,8 +133,15 @@ func circle(center: Vector2, radius: float, c: Color) -> void:
 
 
 ## Like draw_arc(): `point_count` points from `start` to `end` radians.
-func arc(center: Vector2, radius: float, start: float, end: float, point_count: int,
-		c: Color, width := 1.0) -> void:
+func arc(
+	center: Vector2,
+	radius: float,
+	start: float,
+	end: float,
+	point_count: int,
+	c: Color,
+	width := 1.0
+) -> void:
 	var full := absf(end - start) >= TAU - 0.001
 	var n := point_count - 1 if full else point_count
 	var pts := PackedVector2Array()

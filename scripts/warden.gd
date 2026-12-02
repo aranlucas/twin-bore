@@ -11,18 +11,19 @@ const PHASES := 3
 const PHASE_HP := 260.0
 const STUN_TIME := 9.0
 const RADIUS := 38.0
-const HOVER := 132.0 # px above the floor while shielded
+const HOVER := 132.0  # px above the floor while shielded
 const BEAM_DAMAGE := 45.0
 const WAVE_DAMAGE := 35.0
 const BUMP_DAMAGE := 20.0
 const BLAST_DAMAGE := 60.0
-const RAM_DPS := 14.0 # times sqrt(drill power), per rig
+const RAM_DPS := 14.0  # times sqrt(drill power), per rig
 const WAVE_SPEED := 340.0
-const SLEEP_AFTER := 6.0 # seconds with nobody in the hall before it resets
+const SLEEP_AFTER := 6.0  # seconds with nobody in the hall before it resets
 const ATTACK_EVERY: Array[float] = [3.2, 2.7, 2.2]
 const PHASE_COLOR: Array[Color] = [Color("2dd4bf"), Color("fbbf24"), Color("f43f5e")]
-const PAIRS: Array[Vector2i] = [Vector2i(0, 3), Vector2i(1, 2), Vector2i(0, 2), Vector2i(1, 3),
-	Vector2i(0, 1), Vector2i(2, 3)]
+const PAIRS: Array[Vector2i] = [
+	Vector2i(0, 3), Vector2i(1, 2), Vector2i(0, 2), Vector2i(1, 3), Vector2i(0, 1), Vector2i(2, 3)
+]
 
 var game: Game
 var state := S.DORMANT
@@ -55,8 +56,8 @@ var _batch := TriBatch.new()
 ## A floor-to-ceiling beam: a warning stripe first, then it fires.
 class Beam:
 	var x: float
-	var t: float ## warning time left
-	var fire: float ## firing time left
+	var t: float  ## warning time left
+	var fire: float  ## firing time left
 	var hit: Array[Rig] = []
 
 	func _init(p_x: float, warn: float, p_fire: float) -> void:
@@ -163,6 +164,7 @@ func _physics_process(dt: float) -> void:
 
 # --- movement & attacks -----------------------------------------------------------
 
+
 func _hover(dt: float) -> void:
 	var targets := fighters()
 	var tx := home.x
@@ -170,7 +172,9 @@ func _hover(dt: float) -> void:
 		tx = 0.0
 		for r in targets:
 			tx += r.position.x / targets.size()
-	position.x = move_toward(position.x, clampf(tx, left_x + 90.0, right_x - 90.0), (50.0 + 22.0 * phase) * dt)
+	position.x = move_toward(
+		position.x, clampf(tx, left_x + 90.0, right_x - 90.0), (50.0 + 22.0 * phase) * dt
+	)
 	var ty := home.y + sin(anim * 1.5) * 10.0
 	if slam_t > 0.0:
 		ty = floor_y - 96.0
@@ -203,7 +207,12 @@ func _beam_volley() -> void:
 	for r in fighters():
 		xs.append(game.world.cell_center(game.world.cell_of(r.position)).x)
 	for i in phase + 1:
-		xs.append(floorf(_rng.randf_range(left_x, right_x - 1.0) / World.TILE) * World.TILE + World.TILE * 0.5)
+		xs.append(
+			(
+				floorf(_rng.randf_range(left_x, right_x - 1.0) / World.TILE) * World.TILE
+				+ World.TILE * 0.5
+			)
+		)
 	for x in xs:
 		beams.append(Beam.new(x, 1.0 - 0.1 * phase, 0.35))
 
@@ -219,8 +228,12 @@ func _update_beams(dt: float) -> void:
 		else:
 			b.fire -= dt
 			for r in game.rigs:
-				if r.state != Rig.State.DOWNED and game.world.in_arena(r.position) \
-						and absf(r.position.x - b.x) < 18.0 and not b.hit.has(r):
+				if (
+					r.state != Rig.State.DOWNED
+					and game.world.in_arena(r.position)
+					and absf(r.position.x - b.x) < 18.0
+					and not b.hit.has(r)
+				):
 					b.hit.append(r)
 					r.damage(BEAM_DAMAGE, "Warden beam!")
 		if b.t <= 0.0 and b.fire <= 0.0:
@@ -235,8 +248,12 @@ func _update_waves(dt: float) -> void:
 		var w := waves[i]
 		w.x += w.dir * WAVE_SPEED * dt
 		for r in game.rigs:
-			if r.state != Rig.State.DOWNED and r.position.y > floor_y - 30.0 \
-					and absf(r.position.x - w.x) < 16.0 and not w.hit.has(r):
+			if (
+				r.state != Rig.State.DOWNED
+				and r.position.y > floor_y - 30.0
+				and absf(r.position.x - w.x) < 16.0
+				and not w.hit.has(r)
+			):
 				w.hit.append(r)
 				r.damage(WAVE_DAMAGE, "Shockwave! Thrust over it.")
 		if w.x < left_x or w.x > right_x:
@@ -313,7 +330,9 @@ func _next_phase() -> void:
 	hp = PHASE_HP
 	_reshield()
 	game.add_xp(50)
-	game.say_all("Shield %d of %d shattered! It re-forms, angrier.  +50 sync" % [phase, PHASES], 3.5)
+	game.say_all(
+		"Shield %d of %d shattered! It re-forms, angrier.  +50 sync" % [phase, PHASES], 3.5
+	)
 
 
 func _reshield() -> void:
@@ -358,6 +377,7 @@ func _check_idle(dt: float) -> void:
 
 # --- drawing ---------------------------------------------------------------------
 
+
 func _draw() -> void:
 	var col := color()
 	var w := game.world
@@ -369,10 +389,17 @@ func _draw() -> void:
 			var c := w.cell_center(sw)
 			var on := game.switch_occupant(sw) != null
 			var sc := Color("80ed99") if on else col
-			b.rect(Rect2(c.x - 14, c.y - 16 - 150, 28, 150), Color(sc.r, sc.g, sc.b, 0.10 + 0.06 * sin(anim * 5.0)))
+			b.rect(
+				Rect2(c.x - 14, c.y - 16 - 150, 28, 150),
+				Color(sc.r, sc.g, sc.b, 0.10 + 0.06 * sin(anim * 5.0))
+			)
 			b.arc(c + Vector2(0, -16), 16.0 + sin(anim * 5.0) * 3.0, PI, TAU, 16, sc, 3.0)
-			b.tri(c + Vector2(-7, -50 + sin(anim * 5.0) * 4.0), c + Vector2(7, -50 + sin(anim * 5.0) * 4.0),
-				c + Vector2(0, -38 + sin(anim * 5.0) * 4.0), sc)
+			b.tri(
+				c + Vector2(-7, -50 + sin(anim * 5.0) * 4.0),
+				c + Vector2(7, -50 + sin(anim * 5.0) * 4.0),
+				c + Vector2(0, -38 + sin(anim * 5.0) * 4.0),
+				sc
+			)
 	var top := float(w.arena_rect.position.y * World.TILE)
 	for beam in beams:
 		var x := beam.x
@@ -386,10 +413,18 @@ func _draw() -> void:
 	for wv in waves:
 		var x := wv.x
 		var d := wv.dir
-		b.tri(Vector2(x - d * 26.0, floor_y), Vector2(x, floor_y - 26.0), Vector2(x + d * 8.0, floor_y),
-			Color(col.r, col.g, col.b, 0.85))
-		b.tri(Vector2(x - d * 12.0, floor_y), Vector2(x, floor_y - 14.0), Vector2(x + d * 4.0, floor_y),
-			Color(1, 1, 1, 0.9))
+		b.tri(
+			Vector2(x - d * 26.0, floor_y),
+			Vector2(x, floor_y - 26.0),
+			Vector2(x + d * 8.0, floor_y),
+			Color(col.r, col.g, col.b, 0.85)
+		)
+		b.tri(
+			Vector2(x - d * 12.0, floor_y),
+			Vector2(x, floor_y - 14.0),
+			Vector2(x + d * 4.0, floor_y),
+			Color(1, 1, 1, 0.9)
+		)
 	b.xform = Transform2D.IDENTITY
 
 	if state == S.DEAD:
@@ -405,7 +440,9 @@ func _draw() -> void:
 		b.circle(Vector2.ZERO, RADIUS + 16.0, Color(col.r, col.g, col.b, 0.10))
 		for i in 3:
 			var a0 := anim * 1.4 + i * TAU / 3.0
-			b.arc(Vector2.ZERO, RADIUS + 16.0, a0, a0 + 1.5, 16, Color(col.r, col.g, col.b, 0.85), 3.0)
+			b.arc(
+				Vector2.ZERO, RADIUS + 16.0, a0, a0 + 1.5, 16, Color(col.r, col.g, col.b, 0.85), 3.0
+			)
 		if slam_t > 0.0:
 			b.arc(Vector2.ZERO, RADIUS + 24.0, 0.3, PI - 0.3, 16, Color(1, 1, 1, 0.8), 4.0)
 
@@ -416,11 +453,26 @@ func _draw() -> void:
 	_draw_body(shell, plate, col, state != S.DORMANT)
 
 	if state == S.STUNNED:
-		b.arc(Vector2.ZERO, RADIUS + 10.0, -PI / 2, -PI / 2 + TAU * stun_t / STUN_TIME, 32, Color("ffd166"), 3.0)
+		b.arc(
+			Vector2.ZERO,
+			RADIUS + 10.0,
+			-PI / 2,
+			-PI / 2 + TAU * stun_t / STUN_TIME,
+			32,
+			Color("ffd166"),
+			3.0
+		)
 		b.flush(get_canvas_item())
 		draw_set_transform(jitter)
-		draw_string(ThemeDB.fallback_font, Vector2(-60, -RADIUS - 20), "RAM IT!", HORIZONTAL_ALIGNMENT_CENTER,
-			120, 16, Color("ffd166"))
+		draw_string(
+			ThemeDB.fallback_font,
+			Vector2(-60, -RADIUS - 20),
+			"RAM IT!",
+			HORIZONTAL_ALIGNMENT_CENTER,
+			120,
+			16,
+			Color("ffd166")
+		)
 		draw_set_transform(Vector2.ZERO)
 	b.xform = Transform2D.IDENTITY
 	b.flush(get_canvas_item())
@@ -438,8 +490,12 @@ func _draw_body(shell: Color, plate: Color, col: Color, alive: bool) -> void:
 	for i in 4:
 		var a := (anim * 0.8 if alive else 0.4) + i * TAU / 4.0
 		var d := Vector2.from_angle(a)
-		b.tri(d * (RADIUS - 6.0) + d.orthogonal() * 7.0, d * (RADIUS + 12.0),
-			d * (RADIUS - 6.0) - d.orthogonal() * 7.0, plate)
+		b.tri(
+			d * (RADIUS - 6.0) + d.orthogonal() * 7.0,
+			d * (RADIUS + 12.0),
+			d * (RADIUS - 6.0) - d.orthogonal() * 7.0,
+			plate
+		)
 	b.circle(Vector2.ZERO, 24.0, plate)
 	b.arc(Vector2.ZERO, 24.0, 0, TAU, 24, col.darkened(0.3), 2.0)
 	# The eye follows the nearest rig.

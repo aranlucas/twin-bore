@@ -37,8 +37,9 @@ func _initialize() -> void:
 	physics_frame.connect(func() -> void: _t_phys = Time.get_ticks_usec())
 	process_frame.connect(_on_process_frame)
 	RenderingServer.frame_pre_draw.connect(_on_pre_draw)
-	RenderingServer.frame_post_draw.connect(func() -> void:
-		_acc_render += Time.get_ticks_usec() - _t_pre)
+	RenderingServer.frame_post_draw.connect(
+		func() -> void: _acc_render += Time.get_ticks_usec() - _t_pre
+	)
 	_run.call_deferred()
 
 
@@ -59,20 +60,30 @@ func _run() -> void:
 	world = game.world
 	p1 = game.rigs[0]
 	p2 = game.rigs[1]
-	game.elapsed = 20.0 # skip the title card
+	game.elapsed = 20.0  # skip the title card
 	game.card_t = 0.0
 	for h in hide.split(",", false):
 		match h:
-			"hud": for hd in game.huds: hd.visible = false
-			"dark": for hd in game.huds: hd.dark_rect.visible = false; hd.set_process(false)
-			"overlay": game.overlay.visible = false
-			"rigs": for r in game.rigs: r.visible = false
-			"backdrop": world.backdrop.visible = false
+			"hud":
+				for hd in game.huds:
+					hd.visible = false
+			"dark":
+				for hd in game.huds:
+					hd.dark_rect.visible = false
+					hd.set_process(false)
+			"overlay":
+				game.overlay.visible = false
+			"rigs":
+				for r in game.rigs:
+					r.visible = false
+			"backdrop":
+				world.backdrop.visible = false
 			"tiles":
 				world.tilemap.visible = false
 				world.features.visible = false
 				world.shadows.visible = false
-			"fx": game.fx.visible = false
+			"fx":
+				game.fx.visible = false
 	print("scenario      mean_ms  p95_ms  physics  process  render  draw_calls")
 	await _scenario("surface", _stage_surface, Callable())
 	await _scenario("deep_dig", _stage_deep, _tick_dig)
@@ -113,8 +124,20 @@ func _scenario(scenario_name: String, stage: Callable, tick: Callable) -> void:
 	mean /= times.size()
 	var p95 := sorted[int(sorted.size() * 0.95)]
 	var n := float(frames_per) * 1000.0
-	print("%-12s  %7.3f  %6.3f  %7.3f  %7.3f  %6.3f  %10.0f" % [scenario_name, mean, p95,
-		_acc_phys / n, _acc_proc / n, _acc_render / n, calls / frames_per])
+	print(
+		(
+			"%-12s  %7.3f  %6.3f  %7.3f  %7.3f  %6.3f  %10.0f"
+			% [
+				scenario_name,
+				mean,
+				p95,
+				_acc_phys / n,
+				_acc_proc / n,
+				_acc_render / n,
+				calls / frames_per
+			]
+		)
+	)
 	for a: StringName in [&"p1_down", &"p2_down", &"p1_right", &"p2_left"]:
 		Input.action_release(a)
 

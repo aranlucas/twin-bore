@@ -54,9 +54,11 @@ func place(r: Rig, cell: Vector2i) -> void:
 
 
 func _run() -> void:
-	create_timer(240.0).timeout.connect(func() -> void:
-		print("FAIL  test timed out")
-		quit(2))
+	create_timer(240.0).timeout.connect(
+		func() -> void:
+			print("FAIL  test timed out")
+			quit(2)
+	)
 	await process_frame
 	world = game.world
 	p1 = game.rigs[0]
@@ -99,7 +101,10 @@ func _run() -> void:
 	check(world.get_tile(b) == World.BOULDER, "boulder can't be drilled")
 	var charges0 := p1.charges
 	await tap("p1_action")
-	check(world.get_tile(b) == World.AIR and p1.charges == charges0 - 1, "blast charge clears the boulder")
+	check(
+		world.get_tile(b) == World.AIR and p1.charges == charges0 - 1,
+		"blast charge clears the boulder"
+	)
 
 	place(p2, Vector2i(20, 30))
 	place(p1, Vector2i(40, 30))
@@ -137,7 +142,10 @@ func _run() -> void:
 	await frames(90)
 	Input.action_release("p2_assist")
 	await frames(2)
-	check(p2.position.distance_to(p1.position) < 40.0, "holding assist with the Recall perk warps to the partner")
+	check(
+		p2.position.distance_to(p1.position) < 40.0,
+		"holding assist with the Recall perk warps to the partner"
+	)
 
 	# --- perks ------------------------------------------------------------------
 	place(p1, Vector2i(30, 56))
@@ -147,18 +155,29 @@ func _run() -> void:
 	p2.fuel = 20.0
 	await frames(60)
 	check(p2.fuel > 21.0 and p1.fuel < 89.0, "Fuel Link shares fuel while linked")
-	check(is_equal_approx(p1.drill_power(), p1.stat("drill") * 1.35), "Tandem Drills boosts drilling while linked")
+	check(
+		is_equal_approx(p1.drill_power(), p1.stat("drill") * 1.35),
+		"Tandem Drills boosts drilling while linked"
+	)
 
 	# --- sync charge, tandem digging & Sync Burst --------------------------------------
 	game.sync_charge = 0.0
 	var xp0 := game.sync_xp
 	game.last_dig.clear()
 	game.note_dig(p1, false)
-	check(game.sync_xp == xp0 + 1 and game.sync_charge > 0.0, "drilling while linked earns Sync XP and charge")
+	check(
+		game.sync_xp == xp0 + 1 and game.sync_charge > 0.0,
+		"drilling while linked earns Sync XP and charge"
+	)
 	var charge0 := game.sync_charge
 	game.note_dig(p2, false)
-	check(game.sync_xp == xp0 + 3 and is_equal_approx(game.sync_charge - charge0, Game.CHARGE_PER_TILE * 2.0),
-		"drilling right after your partner is a tandem dig worth double")
+	check(
+		(
+			game.sync_xp == xp0 + 3
+			and is_equal_approx(game.sync_charge - charge0, Game.CHARGE_PER_TILE * 2.0)
+		),
+		"drilling right after your partner is a tandem dig worth double"
+	)
 	check(not game.burst_ready(), "Sync Burst needs a full charge")
 	game.sync_charge = Game.CHARGE_MAX
 	check(game.burst_ready(), "a full charge readies the Sync Burst")
@@ -173,10 +192,16 @@ func _run() -> void:
 	Input.action_release("p1_assist")
 	Input.action_release("p2_assist")
 	await frames(2)
-	check(game.bursting() and game.sync_charge == 0.0, "both players holding assist fire the Sync Burst")
-	check(is_equal_approx(p1.drill_power(), p1.stat("drill") * 1.35 * 2.0), "the burst doubles drill power")
+	check(
+		game.bursting() and game.sync_charge == 0.0,
+		"both players holding assist fire the Sync Burst"
+	)
+	check(
+		is_equal_approx(p1.drill_power(), p1.stat("drill") * 1.35 * 2.0),
+		"the burst doubles drill power"
+	)
 	var fuel_b := p1.fuel
-	p2.fuel = p1.fuel # level tanks, so Fuel Link doesn't move any
+	p2.fuel = p1.fuel  # level tanks, so Fuel Link doesn't move any
 	fuel_b = p1.fuel
 	await frames(30)
 	check(is_equal_approx(p1.fuel, fuel_b), "nothing burns fuel during the burst")
@@ -202,8 +227,10 @@ func _run() -> void:
 	p1.hull = p1.max_hull()
 	p2.hull = p2.max_hull()
 	p2.damage(999.0, "Test crash")
-	check(p2.state == Rig.State.NORMAL and p2.hull > 0.0 and p1.hull < p1.max_hull(),
-		"Guardian Link saves a linked rig, at a cost to its partner")
+	check(
+		p2.state == Rig.State.NORMAL and p2.hull > 0.0 and p1.hull < p1.max_hull(),
+		"Guardian Link saves a linked rig, at a cost to its partner"
+	)
 	place(p1, Vector2i(30, 56))
 	place(p2, Vector2i(32, 56))
 	await frames(10)
@@ -212,10 +239,15 @@ func _run() -> void:
 	p2.cargo.assign([World.BLUECAP])
 	p2.damage(999.0, "Test crash")
 	await frames(2)
-	check(p2.state == Rig.State.DOWNED and p2.cargo.size() == 1, "wrecked hull downs the rig, cargo kept")
+	check(
+		p2.state == Rig.State.DOWNED and p2.cargo.size() == 1,
+		"wrecked hull downs the rig, cargo kept"
+	)
 	await frames(80)
-	check(p2.state == Rig.State.NORMAL and p2.fuel > 0.0 and p2.cargo.size() == 1,
-		"partner nearby revives the downed rig")
+	check(
+		p2.state == Rig.State.NORMAL and p2.fuel > 0.0 and p2.cargo.size() == 1,
+		"partner nearby revives the downed rig"
+	)
 
 	place(p2, Vector2i(5, 80))
 	await frames(5)
@@ -224,8 +256,10 @@ func _run() -> void:
 	check(p2.state == Rig.State.DOWNED, "rig goes down far from partner")
 	p2.down_timer = 0.3
 	await frames(40)
-	check(p2.state == Rig.State.NORMAL and p2.cargo.is_empty() and p2.at_depot,
-		"downed rig is towed onto the depot pad when nobody comes, cargo lost")
+	check(
+		p2.state == Rig.State.NORMAL and p2.cargo.is_empty() and p2.at_depot,
+		"downed rig is towed onto the depot pad when nobody comes, cargo lost"
+	)
 
 	# --- hazards ------------------------------------------------------------------
 	place(p2, Vector2i(20, 120))
@@ -256,7 +290,7 @@ func _run() -> void:
 	p1.velocity = Vector2.ZERO
 	p1.state = Rig.State.NORMAL
 	place(p2, Vector2i(30, 20))
-	game.sync_level = 4 # no Twin Payday bonus for this check
+	game.sync_level = 4  # no Twin Payday bonus for this check
 	game.contract = Game.Contract.new(World.RUSTITE, 2, 500)
 	p1.cargo.assign([World.GLIMMER, World.RUSTITE, World.RUSTITE])
 	var bank0 := game.bank
@@ -293,11 +327,16 @@ func _run() -> void:
 	p2.position = world.cell_center(sws[1] + Vector2i.UP)
 	p2.velocity = Vector2.ZERO
 	await frames(20)
-	check(v.open and world.get_tile(Vector2i(v.x0 - 1, v.y0)) == World.AIR,
-		"both rigs on the switches open the vault")
+	check(
+		v.open and world.get_tile(Vector2i(v.x0 - 1, v.y0)) == World.AIR,
+		"both rigs on the switches open the vault"
+	)
 
 	var lift := v.lift
-	check(game.lifts.size() == 1 and world.get_tile(lift) == World.LIFT, "an opened vault becomes a lift station")
+	check(
+		game.lifts.size() == 1 and world.get_tile(lift) == World.LIFT,
+		"an opened vault becomes a lift station"
+	)
 
 	# The vault floor stays, so a rig can drive in from the side and drill the treasure.
 	var x0v: int = v["x0"]
@@ -317,7 +356,7 @@ func _run() -> void:
 	check(not p2.cargo.is_empty(), "rig can drive into an opened vault and drill the treasure")
 
 	# --- lift stations & relics -----------------------------------------------------
-	world.set_tile(lift, World.LIFT) # the treasure check above paved over it
+	world.set_tile(lift, World.LIFT)  # the treasure check above paved over it
 	p1.position = world.cell_center(lift + Vector2i.UP)
 	p1.velocity = Vector2.ZERO
 	p1.cargo.assign([World.RUSTITE])
@@ -325,17 +364,25 @@ func _run() -> void:
 	check(p1.at_lift, "a rig on the pad is at the lift station")
 	await tap("p1_action")
 	await frames(30)
-	check(p1.at_depot and p1.cargo.is_empty(), "the lift carries the rig and its cargo up to the depot")
+	check(
+		p1.at_depot and p1.cargo.is_empty(),
+		"the lift carries the rig and its cargo up to the depot"
+	)
 	await tap("p1_action")
 	await tap("p1_up")
 	check(game.menu_items(p1)[p1.menu_index].id == "lift:0", "the depot menu lists the lift")
 	await tap("p1_action")
 	await frames(5)
-	check(world.cell_of(p1.position) == lift + Vector2i.UP and p1.state == Rig.State.NORMAL,
-		"the depot lift rides back down to the station")
+	check(
+		world.cell_of(p1.position) == lift + Vector2i.UP and p1.state == Rig.State.NORMAL,
+		"the depot lift rides back down to the station"
+	)
 
 	var relic_cell := Vector2i(x0v + 1, y0v)
-	check(world.get_tile(relic_cell) == World.RELIC and not game.has_relic("lens"), "the vault holds a relic")
+	check(
+		world.get_tile(relic_cell) == World.RELIC and not game.has_relic("lens"),
+		"the vault holds a relic"
+	)
 	world.set_tile(relic_cell + Vector2i.UP, World.AIR)
 	p1.position = world.cell_center(relic_cell + Vector2i.UP)
 	p1.velocity = Vector2.ZERO
@@ -348,18 +395,23 @@ func _run() -> void:
 	Input.action_release("p1_down")
 	await frames(5)
 	check(game.has_relic("lens"), "drilling the relic grants its boon to the team")
-	check(not world.lights_in(Rect2i(x0v - 2, y0v - 2, 8, 6), true, 32).is_empty(),
-		"the Prospector's Lens makes ore glint in the dark")
+	check(
+		not world.lights_in(Rect2i(x0v - 2, y0v - 2, 8, 6), true, 32).is_empty(),
+		"the Prospector's Lens makes ore glint in the dark"
+	)
 
 	game.relics.append("gyro")
 	place(p1, Vector2i(30, 60))
 	p1.position.y -= 14.0 * World.TILE
-	world.set_tile(Vector2i(30, 44), World.STONE) # nothing loose above the drop shaft
+	world.set_tile(Vector2i(30, 44), World.STONE)  # nothing loose above the drop shaft
 	for dy in range(1, 16):
 		world.set_tile(Vector2i(30, 60 - dy), World.AIR)
 	p1.hull = p1.max_hull()
 	await frames(90)
-	check(p1.on_floor and is_equal_approx(p1.hull, p1.max_hull()), "Gyro Dampers cancel hard-landing damage")
+	check(
+		p1.on_floor and is_equal_approx(p1.hull, p1.max_hull()),
+		"Gyro Dampers cancel hard-landing damage"
+	)
 
 	# --- falling boulders -------------------------------------------------------------
 	game.boulders.clear()
@@ -374,8 +426,10 @@ func _run() -> void:
 	await frames(10)
 	check(world.get_tile(bc) == World.BOULDER, "an undermined boulder wobbles before it drops")
 	await frames(110)
-	check(world.get_tile(bc) == World.AIR and world.get_tile(bc + Vector2i(0, 3)) == World.BOULDER,
-		"the boulder falls and comes to rest on the next solid ground")
+	check(
+		world.get_tile(bc) == World.AIR and world.get_tile(bc + Vector2i(0, 3)) == World.BOULDER,
+		"the boulder falls and comes to rest on the next solid ground"
+	)
 
 	place(p2, Vector2i(30, 150))
 	world.set_tile(Vector2i(30, 148), World.BOULDER)
@@ -384,8 +438,13 @@ func _run() -> void:
 	world.set_tile(Vector2i(30, 149), World.AIR)
 	await frames(90)
 	check(p2.hull < p2.max_hull(), "a falling boulder crushes the rig under it")
-	check(world.get_tile(Vector2i(30, 150)) == World.AIR and world.get_tile(Vector2i(30, 148)) == World.AIR,
-		"a boulder that lands on a rig shatters instead of entombing it")
+	check(
+		(
+			world.get_tile(Vector2i(30, 150)) == World.AIR
+			and world.get_tile(Vector2i(30, 148)) == World.AIR
+		),
+		"a boulder that lands on a rig shatters instead of entombing it"
+	)
 
 	# --- the awakening ----------------------------------------------------------------
 	check(world.get_tile(world.core_home) == World.CORE, "the core waits in the deepest vault")
@@ -410,14 +469,19 @@ func _run() -> void:
 	p1.damage(9999.0, "Test")
 	p1.down_timer = 0.1
 	await frames(30)
-	check(not game.magma_active and world.get_tile(world.core_home) == World.CORE,
-		"losing the Core returns it to the vault and calls the magma off")
+	check(
+		not game.magma_active and world.get_tile(world.core_home) == World.CORE,
+		"losing the Core returns it to the vault and calls the magma off"
+	)
 	place(p2, Vector2i(30, 20))
 	p2.hull = p2.max_hull()
 	p2.fuel = p2.max_fuel()
 
 	p1.carrying_core = true
-	check(is_equal_approx(p1.thrust_mult(), p1.stat("thruster") * Rig.CORE_LIFT), "core is heavy when alone")
+	check(
+		is_equal_approx(p1.thrust_mult(), p1.stat("thruster") * Rig.CORE_LIFT),
+		"core is heavy when alone"
+	)
 	p1.position = Vector2(4 * World.TILE + 16, -40)
 	p1.velocity = Vector2.ZERO
 	await frames(60)
@@ -436,10 +500,14 @@ func _run() -> void:
 		await physics_frame
 		if game.level == 1 and game.transition == 0.0:
 			break
-	check(game.level == 1 and world.level == 1 and world.h == int(World.LEVELS[1]["h"]),
-		"both rigs on the Gate pads descend into the Hollow")
-	check(game.deepest_row >= 360 and game.lifts.is_empty() and not game.gate_open(),
-		"the Hollow starts fresh, below the Crust's depth")
+	check(
+		game.level == 1 and world.level == 1 and world.h == int(World.LEVELS[1]["h"]),
+		"both rigs on the Gate pads descend into the Hollow"
+	)
+	check(
+		game.deepest_row >= 360 and game.lifts.is_empty() and not game.gate_open(),
+		"the Hollow starts fresh, below the Crust's depth"
+	)
 	check(game.contract.ore == World.FROSTGLASS, "depot orders switch to the Hollow's ore")
 	await frames(60)
 	check(p1.on_floor and p2.on_floor and p1.fuel > p1.max_fuel() * 0.95, "rigs arrive patched up")
@@ -449,8 +517,7 @@ func _run() -> void:
 	check(game.menu_items(p1)[2].lock != "", "Mk6 parts are locked on arrival")
 	game.deepest_row = Rig.TIER_DEPTH[5]
 	var mk6 := game.menu_items(p1)[2]
-	check(mk6.lock == "" and mk6.cost == Rig.TIER_COST[5],
-		"Mk6 parts unlock deeper in the Hollow")
+	check(mk6.lock == "" and mk6.cost == Rig.TIER_COST[5], "Mk6 parts unlock deeper in the Hollow")
 
 	place(p1, Vector2i(20, 40))
 	for dx in range(-2, 3):
@@ -464,7 +531,7 @@ func _run() -> void:
 	place(p1, Vector2i(20, 44))
 	await frames(15)
 	Input.action_press("p1_right")
-	await frames(15) # short: stay on the placed strip
+	await frames(15)  # short: stay on the placed strip
 	Input.action_release("p1_right")
 	await frames(15)
 	check(is_zero_approx(p1.velocity.x), "rigs stop dead on rock")
@@ -475,21 +542,31 @@ func _run() -> void:
 		world.set_tile(Vector2i(20 + dx, 52), World.AIR)
 		world.set_tile(Vector2i(20 + dx, 53), World.STONE)
 	await frames(60)
-	check(world.get_tile(Vector2i(20, 51)) == World.AIR and world.get_tile(Vector2i(22, 51)) == World.AIR,
-		"crumbling rock gives way under a rig, and the collapse spreads")
+	check(
+		(
+			world.get_tile(Vector2i(20, 51)) == World.AIR
+			and world.get_tile(Vector2i(22, 51)) == World.AIR
+		),
+		"crumbling rock gives way under a rig, and the collapse spreads"
+	)
 
 	# --- the Warden ----------------------------------------------------------------------
 	var wd := game.warden
 	var arena_gate := world.vaults[world.vaults.size() - 1]
-	check(wd != null and wd.state == Warden.S.DORMANT and arena_gate.arena,
-		"the Warden sleeps in its hall at the bottom of the Hollow")
+	check(
+		wd != null and wd.state == Warden.S.DORMANT and arena_gate.arena,
+		"the Warden sleeps in its hall at the bottom of the Hollow"
+	)
 	var gsw := arena_gate.switches
 	p1.position = world.cell_center(gsw[0] + Vector2i.UP)
 	p2.position = world.cell_center(gsw[1] + Vector2i.UP)
 	p1.velocity = Vector2.ZERO
 	p2.velocity = Vector2.ZERO
 	await frames(20)
-	check(arena_gate.open and game.lifts.size() == 1, "both rigs open the Warden's gate, with a lift station")
+	check(
+		arena_gate.open and game.lifts.size() == 1,
+		"both rigs open the Warden's gate, with a lift station"
+	)
 
 	var floor_row := world.arena_floor
 	for r: Rig in [p1, p2]:
@@ -500,7 +577,10 @@ func _run() -> void:
 	p1.position = world.cell_center(Vector2i(16, floor_row - 1))
 	p2.position = world.cell_center(Vector2i(31, floor_row - 1))
 	await frames(10)
-	check(wd.state == Warden.S.SHIELDED and wd.active.size() == 2, "entering the hall wakes the Warden")
+	check(
+		wd.state == Warden.S.SHIELDED and wd.active.size() == 2,
+		"entering the hall wakes the Warden"
+	)
 
 	wd.attack_t = 99.0
 	wd.beams.clear()
@@ -529,7 +609,7 @@ func _run() -> void:
 	await frames(40)
 	check(wd.state == Warden.S.STUNNED, "both rigs on the lit switches drop the shield")
 
-	await frames(40) # let it sink to the floor
+	await frames(40)  # let it sink to the floor
 	hp0 = wd.hp
 	p1.position = Vector2(wd.position.x - 40.0, world.cell_center(Vector2i(0, floor_row - 1)).y)
 	p1.velocity = Vector2.ZERO
@@ -541,8 +621,10 @@ func _run() -> void:
 
 	wd.hp = 1.0
 	await frames(20)
-	check(wd.phase == 1 and wd.state == Warden.S.SHIELDED and is_equal_approx(wd.hp, Warden.PHASE_HP),
-		"breaking a shield starts the next phase")
+	check(
+		wd.phase == 1 and wd.state == Warden.S.SHIELDED and is_equal_approx(wd.hp, Warden.PHASE_HP),
+		"breaking a shield starts the next phase"
+	)
 
 	wd.phase = Warden.PHASES - 1
 	wd.state = Warden.S.STUNNED
@@ -556,13 +638,22 @@ func _run() -> void:
 		p1.velocity = Vector2.ZERO
 		if game.warden_beaten:
 			break
-	check(wd.state == Warden.S.DEAD and game.warden_beaten, "the third shield breaks the Warden for good")
-	check(game.show_end and game.bank == bank1 + Game.WARDEN_BOUNTY, "beating the Warden pays out and shows the end screen")
+	check(
+		wd.state == Warden.S.DEAD and game.warden_beaten,
+		"the third shield breaks the Warden for good"
+	)
+	check(
+		game.show_end and game.bank == bank1 + Game.WARDEN_BOUNTY,
+		"beating the Warden pays out and shows the end screen"
+	)
 	check(game.frozen(), "rigs hold still while the end screen is up")
 	await frames(170)
 	await tap("p1_action")
 	await frames(5)
-	check(not game.show_end and not game.frozen(), "the action key dismisses the end screen to keep digging")
+	check(
+		not game.show_end and not game.frozen(),
+		"the action key dismisses the end screen to keep digging"
+	)
 
 	print("DONE  failures=%d" % failures)
 	quit(1 if failures > 0 else 0)
