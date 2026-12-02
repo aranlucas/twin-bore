@@ -112,4 +112,4 @@ To look at a scene without playing to it, run windowed with a staged screenshot:
 godot --path . --fixed-fps 60 -- --shot=/tmp/out.png --scene=boss
 ```
 
-`--fixed-fps 60` keeps the staging in step when the window renders slowly. Scenes are `dig`, `sync`, `surface`, `magma`, `gate`, `arrival`, `hollow`, `boss`, `stun` and `end`. `upgrades` and `upgrades-fly` show both rigs close up with every part at the levels given by `--tiers=A,B` (0 to 5, one per rig). To replay a particular world, pass `-- --seed=N` to the game or to the test.
+`--fixed-fps 60` advances the game by exactly one sixtieth of a second per frame, so the staging doesn't depend on how fast the window renders. Scenes are `dig`, `sync`, `surface`, `magma`, `gate`, `arrival`, `hollow`, `boss`, `stun` and `end`. `upgrades` and `upgrades-fly` show both rigs close up with every part at the levels given by `--tiers=A,B` (0 to 5, one per rig). To replay a particular world, pass `-- --seed=N` to the game or to the test.
