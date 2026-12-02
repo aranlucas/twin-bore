@@ -139,6 +139,7 @@ var _shot_path := ""
 var _frame := 0
 var _shot_taken := false
 var _shot_scene := "dig"
+var _shot_tiers := [0, 5] # upgrade level of every part, per rig, in the "upgrades" scenes
 var _swapped := false
 
 
@@ -149,6 +150,9 @@ func _ready() -> void:
 			_shot_path = a.substr(7)
 		elif a.begins_with("--scene="):
 			_shot_scene = a.substr(8)
+		elif a.begins_with("--tiers="):
+			var parts := a.substr(8).split(",")
+			_shot_tiers = [parts[0].to_int(), parts[parts.size() - 1].to_int()]
 		elif a.begins_with("--seed=") and fixed_seed < 0:
 			fixed_seed = a.substr(7).to_int()
 	if _shot_path != "":
@@ -1017,7 +1021,9 @@ static func fmt(n: int) -> String:
 
 
 # --- screenshot mode (godot --path . -- --shot=out.png [--scene=NAME]) --------------
-# Scenes: dig (default), sync, surface, magma, gate, arrival, hollow, boss, stun, end.
+# Scenes: dig (default), sync, surface, magma, gate, arrival, hollow, boss, stun, end,
+# and upgrades / upgrades-fly: a close-up of both rigs, with every part at the levels
+# given by --tiers=A,B (default 0,5).
 
 func _shot_tick() -> void:
 	_frame += 1
@@ -1035,6 +1041,9 @@ func _shot_tick() -> void:
 			Input.action_release("p2_assist")
 		if _frame == 70:
 			p2.position = p1.position + Vector2(40, 0) # near, rescue ring filling
+	if _shot_scene == "upgrades-fly" and _frame == 96:
+		Input.action_press("p1_up")
+		Input.action_press("p2_up")
 	if _frame >= 110 and not _shot_taken:
 		_shot_taken = true
 		await RenderingServer.frame_post_draw
@@ -1133,7 +1142,8 @@ func _shot_stage(p1: Rig, p2: Rig) -> void:
 					p2.earned = 211150
 					warden_defeated()
 					end_t = 3.0
-	var pocket_scene := _shot_scene == "dig" or _shot_scene == "sync"
+	var close_up := _shot_scene.begins_with("upgrades")
+	var pocket_scene := _shot_scene == "dig" or _shot_scene == "sync" or close_up
 	for i in 2:
 		rigs[i].velocity = Vector2.ZERO
 		if pocket_scene:
@@ -1155,6 +1165,21 @@ func _shot_stage(p1: Rig, p2: Rig) -> void:
 	p1.position = world.cell_center(pocket + Vector2i(-2, 0))
 	p2.position = world.cell_center(pocket + Vector2i(2, 0))
 	p1.cargo.assign([World.RUSTITE, World.BLUECAP, World.BLUECAP])
+	if close_up:
+		for dx in range(-3, 4):
+			for dy in [-2, -1]:
+				world.set_tile(pocket + Vector2i(dx, dy), World.AIR)
+		for i in 2:
+			var r := rigs[i]
+			for key in r.levels:
+				r.levels[key] = clampi(_shot_tiers[i], 0, Rig.MAX_LEVEL)
+			r.fuel = r.max_fuel()
+			r.hull = r.max_hull()
+			r.cargo.assign([World.RUSTITE, World.BLUECAP, World.SUNSTONE, World.GLIMMER, World.VERDITE])
+			r.position = world.cell_center(pocket + Vector2i(-1 + i * 2, 0))
+			if _shot_scene == "upgrades-fly" and i == 1:
+				r.facing = -1
+			cams[i].zoom = Vector2(5.0, 5.0)
 	for i in 2:
 		cams[i].position = rigs[i].position
 		cams[i].reset_smoothing()

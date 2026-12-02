@@ -31,8 +31,16 @@ const TIER_COST := [0, 250, 1000, 3500, 10000, 30000]
 ## Rows count through both levels, so Mk6 unlocks 30 rows into the Hollow.
 const TIER_DEPTH := [0, 0, 50, 150, 250, 390]
 const MAX_LEVEL := 5
-const DRILL_TINT := [Color("adb5bd"), Color("cd9a5b"), Color("ffd166"), Color("7ae7ff"),
+## Accent colour of a part at each upgrade level, Mk1 to Mk6: steel, bronze, gold,
+## cyan, violet, white. Every upgraded part wears its own level's colour.
+const TIER_TINT := [Color("adb5bd"), Color("cd9a5b"), Color("ffd166"), Color("7ae7ff"),
 	Color("c59bff"), Color("fff3d6")]
+## Thruster flame (outer, middle, core), hotter every two thruster levels.
+const FLAME := [
+	[Color(1.0, 0.45, 0.1, 0.55), Color("ff9f1c"), Color("fff3b0")],
+	[Color(1.0, 0.8, 0.25, 0.55), Color("ffe066"), Color("ffffff")],
+	[Color(0.3, 0.7, 1.0, 0.55), Color("7ae7ff"), Color("f1fbff")],
+]
 const UPGRADE_ORDER := ["drill", "tank", "cargo", "hull", "thruster", "lamp"]
 const UPGRADE_LABEL := {"drill": "Drill", "tank": "Fuel tank", "cargo": "Cargo bay",
 	"hull": "Hull plating", "thruster": "Thrusters", "lamp": "Lamp"}
@@ -578,29 +586,34 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, 22.0, Color(1.0, 0.75, 0.2, glow))
 
 	# Headlamp beam.
+	var lamp_lvl: int = levels["lamp"]
+	var lamp_pos := Vector2(11 * f, -5)
+	var lamp_col := Color("ffe08a").lerp(Color("d6f4ff"), lamp_lvl / 5.0)
 	if not downed:
 		# A beam that fades out along its length, with a brighter core.
-		var reach: float = 56.0 + 16.0 * levels["lamp"]
-		var src := Vector2(9 * f, -6)
-		var far := Color(1.0, 0.95, 0.7, 0.0)
-		for k in [[1.0, 0.36, 0.13], [0.7, 0.16, 0.16]]:
+		# Better lamps throw a longer, wider, whiter beam.
+		var reach := 56.0 + 16.0 * lamp_lvl
+		var far := Color(lamp_col, 0.0)
+		for k: Array in [[1.0, 0.36 + 0.02 * lamp_lvl, 0.13 + 0.012 * lamp_lvl], [0.7, 0.16, 0.16 + 0.012 * lamp_lvl]]:
 			var r2: float = reach * float(k[0])
 			var spread: float = r2 * float(k[1])
-			var near := Color(1.0, 0.95, 0.7, float(k[2]))
-			draw_polygon(PackedVector2Array([src + Vector2(0, -2), src + Vector2(r2 * f, -spread),
-				src + Vector2(r2 * f, spread), src + Vector2(0, 2)]), PackedColorArray([near, far, far, near]))
-		draw_circle(src, 2.5, Color(1.0, 0.97, 0.8, 0.9))
-		draw_circle(src, 5.0, Color(1.0, 0.95, 0.7, 0.18))
+			var near := Color(lamp_col, float(k[2]))
+			draw_polygon(PackedVector2Array([lamp_pos + Vector2(0, -2), lamp_pos + Vector2(r2 * f, -spread),
+				lamp_pos + Vector2(r2 * f, spread), lamp_pos + Vector2(0, 2)]), PackedColorArray([near, far, far, near]))
 
+	# Thruster flames grow, and burn from orange through yellow to blue.
+	var thr: int = levels["thruster"]
+	var flame: Array = FLAME[thr >> 1]
 	if thrusting and state == State.NORMAL:
-		var fl: float = 8.0 + sin(anim * 45.0) * 3.0 + 2.0 * levels["thruster"]
-		for sx in [-8.0, 8.0]:
-			draw_colored_polygon(PackedVector2Array([Vector2(sx - 5, 12), Vector2(sx + 5, 12),
-				Vector2(sx, 12 + fl + 5)]), Color(1.0, 0.45, 0.1, 0.55))
-			draw_colored_polygon(PackedVector2Array([Vector2(sx - 4, 12), Vector2(sx + 4, 12),
-				Vector2(sx, 12 + fl + 2)]), Color("ff9f1c"))
-			draw_colored_polygon(PackedVector2Array([Vector2(sx - 2, 12), Vector2(sx + 2, 12),
-				Vector2(sx, 12 + fl * 0.6)]), Color("fff3b0"))
+		var fl := 8.0 + sin(anim * 45.0) * 3.0 + 2.0 * thr
+		var fw := 4.0 + 0.5 * thr
+		for sx: float in [-7.0, 7.0]:
+			draw_colored_polygon(PackedVector2Array([Vector2(sx - fw - 1, 12), Vector2(sx + fw + 1, 12),
+				Vector2(sx, 12 + fl + 5)]), flame[0])
+			draw_colored_polygon(PackedVector2Array([Vector2(sx - fw, 12), Vector2(sx + fw, 12),
+				Vector2(sx, 12 + fl + 2)]), flame[1])
+			draw_colored_polygon(PackedVector2Array([Vector2(sx - fw * 0.5, 12), Vector2(sx + fw * 0.5, 12),
+				Vector2(sx, 12 + fl * 0.6)]), flame[2])
 
 	var busy := state == State.DIGGING or ram_t > 0.0
 	var spin := fmod(anim * (12.0 if busy else 2.0), 1.0)
@@ -609,65 +622,161 @@ func _draw() -> void:
 	if drilling_down:
 		_draw_drill(Vector2(0, 12), Vector2.DOWN, spin)
 	else:
-		_draw_drill(Vector2(12 * f, -1), Vector2(f, 0), spin)
+		_draw_drill(Vector2(12 * f, 1), Vector2(f, 0), spin)
 
-	# Treads: a rounded track with wheels that turn as the rig drives.
-	var track := Color("1b1b2f")
-	draw_rect(Rect2(-11, 5, 22, 8), track)
-	draw_circle(Vector2(-11, 9), 4.0, track)
-	draw_circle(Vector2(11, 9), 4.0, track)
+	# Tracks: a belt slung round a drive sprocket, an idler and two road wheels.
+	var belt := PackedVector2Array([Vector2(-13, 7), Vector2(-10, 4), Vector2(10, 4), Vector2(13, 7),
+		Vector2(13, 10), Vector2(10, 13), Vector2(-10, 13), Vector2(-13, 10)])
+	draw_colored_polygon(belt, Color("1b1b2f"))
+	belt.append(belt[0])
+	draw_polyline(belt, Color("495057"), 1.0)
 	var roll := position.x / 5.0
 	for i in 4:
-		var wc := Vector2(-10.5 + i * 7, 9)
-		draw_circle(wc, 2.8, Color("8d99ae"))
-		draw_circle(wc, 1.2, Color("495057"))
-		draw_line(wc, wc + Vector2.from_angle(roll + i) * 2.6, Color("343a40"), 1.0)
+		var big := i == 0 or i == 3
+		var wc := Vector2(-9.5 + i * 6.33, 8.2 if big else 9.6)
+		var wr := 3.0 if big else 2.3
+		draw_circle(wc, wr, Color("8d99ae"))
+		draw_circle(wc, wr * 0.45, Color("495057"))
+		draw_line(wc, wc + Vector2.from_angle(roll + i) * (wr - 0.3), Color("343a40"), 1.0)
 	for i in 6:
-		var lx := -13.0 + fposmod(i * 5.0 + position.x * 0.5, 27.0)
+		var lx := -11.0 + fposmod(i * 3.7 + position.x * 0.5, 20.0)
 		draw_line(Vector2(lx, 13), Vector2(lx + 2, 13), Color("6c757d"), 1.0)
+		draw_line(Vector2(-lx - 2, 4), Vector2(-lx, 4), Color("6c757d"), 1.0)
 
-	# Fuel tank on the back grows with tank upgrades.
-	var tank_h: float = 7.0 + 1.5 * levels["tank"]
-	var tank_x := -16.0 if f > 0.0 else 12.0
-	draw_rect(Rect2(tank_x, 4.0 - tank_h, 4, tank_h), Color("6c757d") if not downed else Color("3a3d40"))
-	draw_rect(Rect2(tank_x, 4.0 - tank_h, 4, 2), Color("adb5bd") if not downed else Color("3a3d40"))
+	# Thruster nozzles flare wider with each level; from Mk4 a pilot light stays lit.
+	var steel := Color("868e96") if not downed else Color("3a3d40")
+	var bell := 2.0 + 0.5 * thr
+	for sx: float in [-7.0, 7.0]:
+		draw_colored_polygon(PackedVector2Array([Vector2(sx - 1.5, 8), Vector2(sx + 1.5, 8),
+			Vector2(sx + bell, 13), Vector2(sx - bell, 13)]), steel)
+		draw_line(Vector2(sx - bell, 12.5), Vector2(sx + bell, 12.5), _tint("thruster"), 1.5)
+		if thr >= 3 and not downed and not thrusting:
+			draw_circle(Vector2(sx, 11.0), 1.3, flame[1])
 
-	# Hull.
-	var hull_poly := PackedVector2Array([Vector2(-12, 6), Vector2(-12, -8), Vector2(-9, -11),
-		Vector2(9, -11), Vector2(12, -8), Vector2(12, 6)])
-	draw_colored_polygon(hull_poly, body)
-	draw_rect(Rect2(-11, -10, 22, 3), lite)
-	draw_rect(Rect2(-12, 1, 24, 5), dark)
-	draw_polyline(hull_poly, dark.darkened(0.3), 1.5)
-	for rx in [-9.0, 9.0]:
-		draw_rect(Rect2(rx - 0.5, 3, 1.5, 1.5), lite)
-	# Hull plating upgrades add armour bands.
-	for i in int(levels["hull"]):
-		draw_line(Vector2(-11 + i * 4.5, -1), Vector2(-9 + i * 4.5, -1), Color("dee2e6"), 1.5)
-	# Cabin window.
-	var win := Rect2(-5 + f * 2, -9, 9, 7)
-	draw_rect(win.grow(1), dark.darkened(0.3))
-	draw_rect(win, Color("bde0fe") if not downed else Color("2b2b2b"))
+	# Fuel tank on the back: taller each level, wider at Mk3 and Mk5, with a sight
+	# glass from Mk3 and a reserve canister from Mk4.
+	var tank_lvl: int = levels["tank"]
+	var tank_h := 7.0 + 1.5 * tank_lvl
+	var tank_w := 4.0 + (1.0 if tank_lvl >= 2 else 0.0) + (1.0 if tank_lvl >= 4 else 0.0)
+	var tank_x := -12.0 - tank_w if f > 0.0 else 12.0
+	var tank_col := Color("6c757d") if not downed else Color("3a3d40")
+	if tank_lvl >= 3:
+		var spare_h := tank_h * 0.6
+		var spare_x := tank_x - 3.0 if f > 0.0 else tank_x + tank_w
+		draw_rect(Rect2(spare_x, 4.0 - spare_h, 3, spare_h), tank_col.darkened(0.2))
+		draw_rect(Rect2(spare_x, 4.0 - spare_h, 3, 1.5), _tint("tank"))
+	draw_rect(Rect2(tank_x, 4.0 - tank_h, tank_w, tank_h), tank_col)
+	draw_rect(Rect2(tank_x, 4.0 - tank_h, tank_w, 2), _tint("tank"))
+	if tank_lvl >= 2 and not downed:
+		var sight := tank_h - 4.5
+		var gx := tank_x + tank_w * 0.5 - 0.75
+		draw_rect(Rect2(gx, 3.0 - sight, 1.5, sight), Color("212529"))
+		var full := sight * clampf(fuel / max_fuel(), 0.0, 1.0)
+		draw_rect(Rect2(gx, 3.0 - full, 1.5, full), Color("ffb703"))
+
+	# Chassis: a low body with a sloped nose and the drill's gearbox on the front.
+	var edge := dark.darkened(0.3)
+	var chassis := _shape([Vector2(-13, 5), Vector2(-13, -2), Vector2(10, -2), Vector2(13, 1), Vector2(13, 5)])
+	draw_colored_polygon(chassis, body.darkened(0.2))
+	draw_rect(Rect2(-13, 2, 26, 3), dark)
+	draw_polyline(chassis, edge, 1.5)
+	draw_line(Vector2(-12 * f, -1.5), Vector2(9.5 * f, -1.5), lite, 1.0)
+	for i in 3:
+		draw_rect(_box(-11.5 + i * 2.0, -10.5 + i * 2.0, 0, 2), edge) # engine vents
+	draw_rect(_box(8, 13, -3, 8), Color("495057") if not downed else Color("2b2d30"))
+	draw_rect(_box(8, 13, -3, 1.5), Color("868e96") if not downed else Color("3a3d40"))
+	draw_rect(_box(10, 11.5, 0.5, 1.5), Color("212529"))
+
+	# Cargo bay: a hopper behind the cab that gets taller each level and shows its ore.
+	var bay: int = levels["cargo"]
+	var bay_h := 4.0 + bay
+	var hopper := _box(-12, -4, -2.0 - bay_h, bay_h)
+	var heaped := mini(3, ceili(3.0 * cargo.size() / cargo_cap()))
+	for i in heaped:
+		var ore: Color = World.GEM_COLOR[cargo[cargo.size() - 1 - i % cargo.size()]]
+		draw_rect(Rect2(hopper.position.x + 0.5 + i * 2.5, hopper.position.y - 2.0 + i % 2, 2.5, 3),
+			ore if not downed else ore.darkened(0.6))
+	draw_rect(hopper, Color("3d4248") if not downed else Color("222426"))
+	for i in range(1, 3):
+		draw_line(hopper.position + Vector2(i * 2.7, 1.5), hopper.position + Vector2(i * 2.7, bay_h), Color("212529"), 1.0)
+	draw_rect(Rect2(hopper.position, Vector2(8, 1.5)), _tint("cargo"))
+
+	# Exhaust stack between the hopper and the cab.
+	draw_rect(_box(-4, -2, -16, 14), Color("495057") if not downed else Color("2b2d30"))
+	draw_rect(_box(-4.5, -1.5, -17, 2), Color("343a40"))
+
+	# Cab with a raked windscreen.
+	var cab := _shape([Vector2(-2, -2), Vector2(-2, -11), Vector2(0, -13), Vector2(6, -13), Vector2(10, -6), Vector2(10, -2)])
+	draw_colored_polygon(cab, body)
+	draw_colored_polygon(_shape([Vector2(-1.5, -11.5), Vector2(0, -13), Vector2(6, -13), Vector2(6.8, -11.5)]), lite)
+	draw_polyline(cab, edge, 1.5)
+	var glass := _shape([Vector2(0.5, -10.5), Vector2(5.6, -10.5), Vector2(8.2, -5.5), Vector2(0.5, -5.5)])
+	draw_colored_polygon(glass, Color("bde0fe") if not downed else Color("2b2b2b"))
 	if not downed:
-		draw_rect(Rect2(win.position, Vector2(3, 2)), Color.WHITE)
-		draw_rect(Rect2(win.position + Vector2(0, 5), Vector2(9, 2)), Color("7fb2d9"))
-	# Exhaust stack and antenna.
-	draw_rect(Rect2(-9 * f - 2, -16, 4, 6), Color("495057"))
-	draw_rect(Rect2(-9 * f - 3, -17, 6, 2), Color("343a40"))
-	draw_line(Vector2(7 * f, -11), Vector2(8 * f, -19), Color("adb5bd"), 1.0)
+		draw_colored_polygon(_shape([Vector2(0.5, -7), Vector2(7.4, -7), Vector2(8.2, -5.5), Vector2(0.5, -5.5)]), Color("7fb2d9"))
+		draw_rect(_box(1, 3.5, -10, 1.5), Color.WHITE)
+	glass.append(glass[0])
+	draw_polyline(glass, edge, 1.0)
+
+	# Hull plating: a riveted belt at Mk2, an armoured cab at Mk3, a side panel at
+	# Mk4, a track skirt at Mk5 and a glowing trim at Mk6.
+	var hull_lvl: int = levels["hull"]
+	var plate := Color("ced4da").lerp(TIER_TINT[hull_lvl], 0.55)
+	if downed:
+		plate = plate.darkened(0.6)
+	if hull_lvl >= 1:
+		draw_line(Vector2(-13 * f, -1.5), Vector2(8 * f, -1.5), plate, 2.0)
+		for i in 5:
+			draw_rect(_box(-11.5 + i * 4.5, -10.5 + i * 4.5, -2, 1), edge)
+	if hull_lvl >= 2:
+		draw_rect(_box(-3, 7, -14.5, 2), plate)
+		draw_rect(_box(-3, -1, -12.5, 10.5), plate.darkened(0.12))
+	if hull_lvl >= 3:
+		var panel := _box(-9, 2, 0.5, 2.5)
+		draw_rect(panel, plate.darkened(0.08))
+		draw_rect(panel, plate.darkened(0.5), false, 1.0)
+		for px: float in [1.0, 9.0]:
+			draw_rect(Rect2(panel.position + Vector2(px, 0.8), Vector2(1, 1)), edge)
+	if hull_lvl >= 4:
+		draw_rect(Rect2(-13, 4, 26, 2.5), plate.darkened(0.25))
+		for i in 4:
+			draw_line(Vector2(-9 + i * 6, 4), Vector2(-9 + i * 6, 6.5), plate.darkened(0.55), 1.0)
+	if hull_lvl >= 5 and not downed:
+		var trim := Color(TIER_TINT[5], 0.7 + 0.25 * sin(anim * 4.0))
+		draw_polyline(cab, trim, 1.0)
+		draw_polyline(chassis, trim, 1.0)
+
+	# Lamps: a bigger lens each level, a roof spotlight at Mk3 and a light bar at Mk5.
+	var lens := lamp_col if not downed else Color("3a3d40")
+	if lamp_lvl >= 4:
+		draw_rect(_box(-1, 4, -15.5, 2.5), Color("212529"))
+		draw_rect(_box(-0.5, 3.5, -15, 1.5), lens)
+	var mounts: Array[Vector2] = [lamp_pos]
+	if lamp_lvl >= 2:
+		mounts.append(Vector2(6.5 * f, -14.5))
+	for m in mounts:
+		draw_rect(Rect2(m - Vector2(2.5, 2.5), Vector2(5, 5)), Color("212529"))
+		if lamp_lvl >= 1:
+			draw_rect(Rect2(m - Vector2(2.5, 2.5), Vector2(5, 5)), _tint("lamp"), false, 1.0)
+		draw_circle(m + Vector2(0.5 * f, 0), 1.3 + 0.12 * lamp_lvl, lens)
+		if not downed:
+			draw_circle(m + Vector2(0.5 * f, 0), 3.0 + 0.2 * lamp_lvl, Color(lamp_col, 0.08))
+
+	# Antenna: its tip shows the link.
+	draw_line(Vector2(2 * f, -13), Vector2(3 * f, -20), Color("adb5bd"), 1.0)
 	var tip := Color("80ed99") if game.linked else Color("8d99ae")
 	if downed:
 		tip = Color("ff595e")
-	draw_circle(Vector2(8 * f, -19), 1.8, tip)
+	draw_circle(Vector2(3 * f, -20), 1.8, tip)
 	if heat_shield:
-		draw_line(Vector2(-12, -12), Vector2(12, -12), Color("ff6d00"), 2.0)
-		draw_line(Vector2(-13, -12), Vector2(-13, 4), Color("ff6d00"), 1.0)
-		draw_line(Vector2(13, -12), Vector2(13, 4), Color("ff6d00"), 1.0)
+		draw_polyline(_shape([Vector2(-3, -2), Vector2(-3, -11.5), Vector2(-0.5, -14), Vector2(6.5, -14), Vector2(11, -6)]),
+			Color("ff6d00"), 1.5)
+		draw_line(Vector2(-13, 5.5), Vector2(13, 5.5), Color("ff6d00"), 1.5)
 
 	# A battered hull smokes.
 	if not downed and hull < max_hull() * 0.3:
 		for i in 2:
-			var sp := Vector2(sin(anim * 3.0 + i * 2.0) * 4.0 - 9 * f, -18.0 - fmod(anim * 26.0 + i * 11.0, 22.0))
+			var sp := Vector2(sin(anim * 3.0 + i * 2.0) * 4.0 - 3 * f, -18.0 - fmod(anim * 26.0 + i * 11.0, 22.0))
 			draw_circle(sp, 3.5, Color(0.2, 0.2, 0.2, 0.45))
 
 	if downed:
@@ -688,14 +797,55 @@ func _draw() -> void:
 		body_color.lightened(0.35) if not downed else Color("ff6b6b"))
 
 
+## Points given for a rig facing right, flipped to the way it faces.
+func _shape(pts: Array[Vector2]) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for pt in pts:
+		out.append(Vector2(pt.x * facing, pt.y))
+	return out
+
+
+## A rectangle spanning x0..x1 on a rig facing right, flipped to the way it faces.
+func _box(x0: float, x1: float, y: float, height: float) -> Rect2:
+	return Rect2(minf(x0 * facing, x1 * facing), y, absf(x1 - x0), height)
+
+
+## A part's accent colour at its current level.
+func _tint(key: String) -> Color:
+	var c: Color = TIER_TINT[levels[key]]
+	return c.darkened(0.6) if state == State.DOWNED else c
+
+
+## The drill gets longer, wider and more finely fluted with each level, gains a
+## collar at Mk2, cutter teeth at Mk4, a glowing tip at Mk5 and a bright core at Mk6.
 func _draw_drill(base: Vector2, dir: Vector2, spin: float) -> void:
 	var perp := Vector2(-dir.y, dir.x)
-	var tint: Color = DRILL_TINT[levels["drill"]]
-	var tip: Vector2 = base + dir * (11.0 + levels["drill"])
-	draw_colored_polygon(PackedVector2Array([base + perp * 6.0, base - perp * 6.0, tip]), tint)
-	draw_colored_polygon(PackedVector2Array([base + perp * 6.0, base + perp * 1.0, tip]), tint.lightened(0.35))
-	for k in 3:
-		var t := (k + spin) / 3.0
-		var c := base + dir * (t * 10.0)
-		var w := (1.0 - t) * 6.0
+	var lvl: int = levels["drill"]
+	var tint := _tint("drill")
+	var half := 6.0 + 0.4 * lvl
+	var length := 11.0 + 1.2 * lvl
+	var tip := base + dir * length
+	draw_colored_polygon(PackedVector2Array([base + perp * half, base - perp * half, tip]), tint)
+	draw_colored_polygon(PackedVector2Array([base + perp * half, base + perp * 1.0, tip]), tint.lightened(0.35))
+	var flutes := 3 + (lvl >> 1)
+	for k in flutes:
+		var t := (k + spin) / flutes
+		var c := base + dir * (t * (length - 1.0))
+		var w := (1.0 - t) * half
 		draw_line(c + perp * w, c - perp * w, tint.darkened(0.55), 1.5)
+	if lvl >= 3:
+		for s: float in [-1.0, 1.0]:
+			for t: float in [0.2, 0.5]:
+				var e := base + dir * (length * t) + perp * (s * half * (1.0 - t))
+				draw_colored_polygon(PackedVector2Array([e - dir * 2.0, e + dir * 2.0,
+					e + perp * (s * 3.0) + dir * 0.5]), tint.lightened(0.2))
+	if lvl >= 1:
+		draw_line(base + perp * (half + 1.0), base - perp * (half + 1.0), Color("343a40"), 3.0)
+		draw_line(base + perp * (half + 1.0) + dir * 1.5, base - perp * (half + 1.0) + dir * 1.5, tint.darkened(0.15), 1.0)
+	if state == State.DOWNED:
+		return
+	if lvl >= 5:
+		draw_line(base + dir * 2.0, tip, Color(1, 1, 1, 0.65), 1.0)
+	if lvl >= 4:
+		draw_circle(tip, 3.2, Color(tint, 0.3 + 0.2 * sin(anim * 8.0)))
+		draw_circle(tip, 1.3, Color(1, 1, 1, 0.9))
