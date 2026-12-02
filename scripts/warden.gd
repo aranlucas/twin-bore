@@ -136,6 +136,13 @@ func teleport(to: Vector2) -> void:
 	reset_physics_interpolation()
 
 
+## The hall effects are drawn in world space against the interpolated body, so
+## while they're on screen they need redrawing every frame, not every tick.
+func _process(_dt: float) -> void:
+	if awake():
+		queue_redraw()
+
+
 func _physics_process(dt: float) -> void:
 	_prev_pos = position
 	anim += dt

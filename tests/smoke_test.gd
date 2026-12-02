@@ -70,18 +70,19 @@ func _run() -> void:
 	# Rigs move at 60 Hz but are drawn every frame between their last two ticks.
 	check(p1.is_physics_interpolated_and_enabled(), "physics interpolation is on for the rigs")
 	var start := p1.position
-	p1.teleport(start + Vector2(0, -200))
+	p1.teleport(start + Vector2(0, -120))  # low enough to land without fall damage
 	check(p1.visual_position() == p1.position, "a teleported rig is drawn at once where it lands")
-	var drawn_y: Array[float] = []
-	var ahead := false
-	for i in 40:
+	# Each sample spans one physics tick: the frame after it must draw the rig
+	# part of the way from where the tick started to where it ended.
+	var between := 0
+	for i in 10:
+		await physics_frame
+		var before := p1.position
 		await process_frame
-		drawn_y.append(p1.visual_position().y)
-		ahead = ahead or p1.visual_position().y > p1.position.y + 0.01
-	var smooth := true
-	for i in range(1, drawn_y.size()):
-		smooth = smooth and drawn_y[i] >= drawn_y[i - 1] - 0.01
-	check(smooth and not ahead, "a falling rig is drawn moving steadily, never ahead of its body")
+		var expect := before.lerp(p1.position, Engine.get_physics_interpolation_fraction())
+		if p1.position.y > before.y and p1.visual_position().is_equal_approx(expect):
+			between += 1
+	check(between >= 8, "a falling rig is drawn between its last two physics ticks")
 	# process_frame fires before _process: the camera set during this frame
 	# shows up at the start of the next one.
 	var seen := p1.visual_position()
@@ -91,6 +92,7 @@ func _run() -> void:
 		"the camera follows the rig as drawn"
 	)
 	p1.teleport(start)
+	p1.velocity = Vector2.ZERO
 	await frames(30)
 
 	# --- core loop -------------------------------------------------------------
