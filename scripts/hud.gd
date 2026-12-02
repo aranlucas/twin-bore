@@ -106,16 +106,16 @@ func _update_darkness() -> void:
 		return
 	var z := cam.zoom.x
 	var arr := PackedVector4Array()
-	var sp := to_screen(rig.position)
+	var sp := to_screen(rig.visual_position())
 	arr.append(Vector4(sp.x, sp.y, size.x * 0.4 * rig.lamp(), 1.0))
 	var p := rig.partner()
-	var pp := to_screen(p.position)
+	var pp := to_screen(p.visual_position())
 	arr.append(Vector4(pp.x, pp.y, 150.0 * p.lamp(), 0.9 if p.state != Rig.State.DOWNED else 0.5))
 	if game.world.level > 0:
 		var dp := to_screen(game.world.depot_rect().get_center() + Vector2(0, -40))
 		arr.append(Vector4(dp.x, dp.y, 330.0 * z, 0.85))  # the depot's floodlights
 	if game.warden != null:
-		var wp := to_screen(game.warden.position)
+		var wp := to_screen(game.warden.visual_position())
 		arr.append(Vector4(wp.x, wp.y, (320.0 if game.warden.awake() else 150.0) * z, 0.9))
 	for l in tile_lights:
 		var lp := to_screen(l.pos)
@@ -127,7 +127,8 @@ func _update_darkness() -> void:
 	dark_mat.set_shader_parameter("dark", dark)
 	dark_mat.set_shader_parameter("size", size)
 	dark_mat.set_shader_parameter(
-		"glow_y", to_screen(Vector2(0, game.magma_y)).y if game.magma_visible() else 100000.0
+		"glow_y",
+		to_screen(Vector2(0, game.magma_visual_y())).y if game.magma_visible() else 100000.0
 	)
 
 
@@ -565,7 +566,7 @@ func _draw_locators(sz: Vector2) -> void:
 	)
 	if downed:
 		txt = "%s DOWN %ds" % [p.label, ceili(p.down_timer)]
-	_edge_marker(sz, p.position, Color("ff595e") if downed else p.body_color, txt, downed)
+	_edge_marker(sz, p.visual_position(), Color("ff595e") if downed else p.body_color, txt, downed)
 	if game.pings.has(p.label):
 		_edge_marker(sz, game.pings[p.label].pos, Color("c77dff"), "ping", true)
 	if game.gate_open():

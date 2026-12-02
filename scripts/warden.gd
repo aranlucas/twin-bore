@@ -52,6 +52,10 @@ var _pair := -1
 var _rng := RandomNumberGenerator.new()
 var _batch := TriBatch.new()
 
+## Where this node stood at the start of the current physics tick. With
+## physics interpolation on it is drawn between there and `position`.
+var _prev_pos := Vector2.ZERO
+
 
 ## A floor-to-ceiling beam: a warning stripe first, then it fires.
 class Beam:
@@ -84,7 +88,7 @@ func _ready() -> void:
 	left_x = float(rect.position.x * World.TILE)
 	right_x = float(rect.end.x * World.TILE)
 	home = Vector2((left_x + right_x) * 0.5, floor_y - HOVER)
-	position = home
+	teleport(home)
 
 
 func color() -> Color:
@@ -116,7 +120,24 @@ func wake() -> void:
 	game.fx.ring(position, color(), 200.0)
 
 
+## Where this node is drawn this frame: between its last two physics ticks.
+## Anything drawn on it from outside (camera, tether, lights) should use this,
+## not `position`, which runs up to one tick ahead of what's on screen.
+func visual_position() -> Vector2:
+	if not is_physics_interpolated_and_enabled():
+		return position
+	return _prev_pos.lerp(position, Engine.get_physics_interpolation_fraction())
+
+
+## Moves there in one step, without sliding through the space between.
+func teleport(to: Vector2) -> void:
+	position = to
+	_prev_pos = to
+	reset_physics_interpolation()
+
+
 func _physics_process(dt: float) -> void:
+	_prev_pos = position
 	anim += dt
 	for r: Rig in bump_cd.keys():
 		bump_cd[r] = maxf(bump_cd[r] - dt, 0.0)
@@ -371,7 +392,7 @@ func _check_idle(dt: float) -> void:
 	waves.clear()
 	slam_t = 0.0
 	active.clear()
-	position = home
+	teleport(home)
 	game.say_all("The Warden powers down and mends itself.", 3.5)
 
 
@@ -383,7 +404,8 @@ func _draw() -> void:
 	var w := game.world
 	var b := _batch
 	# Hall effects are drawn in world space.
-	b.xform = Transform2D(0.0, -position)
+	# Hall effects sit still in the world while the body is drawn interpolated.
+	b.xform = Transform2D(0.0, -visual_position())
 	if state == S.SHIELDED:
 		for sw in active:
 			var c := w.cell_center(sw)

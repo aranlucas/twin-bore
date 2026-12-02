@@ -64,7 +64,10 @@ func _draw_glow() -> void:
 		var wc := game.warden.color()
 		wc.a = 0.35
 		glow.draw_texture_rect(
-			glow_tex, Rect2(game.warden.position - Vector2(150, 150), Vector2(300, 300)), false, wc
+			glow_tex,
+			Rect2(game.warden.visual_position() - Vector2(150, 150), Vector2(300, 300)),
+			false,
+			wc
 		)
 
 
@@ -76,27 +79,29 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	var bt := _batch
 
-	# Link tether.
-	var dist := a.position.distance_to(b.position)
+	# Link tether, between the rigs as drawn this frame.
+	var pa := a.visual_position()
+	var pb := b.visual_position()
+	var dist := pa.distance_to(pb)
 	if game.linked:
 		var hot := game.bursting()
 		var primed := game.burst_ready()
 		var width := 2.0 + 2.0 * game.sync_charge / Game.CHARGE_MAX + (2.0 if hot else 0.0)
 		var segs := 18
-		var dir := b.position - a.position
+		var dir := pb - pa
 		var perp := dir.orthogonal().normalized()
-		var prev := a.position
+		var prev := pa
 		for i in range(1, segs + 1):
 			var f := float(i) / segs
 			var wob := sin(f * PI) * sin(t * 6.0 + f * 9.0) * 4.0
-			var p := a.position + dir * f + perp * wob
+			var p := pa + dir * f + perp * wob
 			var c := a.body_color.lerp(b.body_color, f)
 			if hot or (primed and fmod(t, 0.5) < 0.25):
 				c = Color("ffd166")
 			c.a = 0.55 + 0.25 * sin(t * 4.0)
 			bt.line(prev, p, c, width)
 			prev = p
-		var mid := (a.position + b.position) * 0.5
+		var mid := (pa + pb) * 0.5
 		bt.circle(
 			mid,
 			3.0 + sin(t * 6.0) + (3.0 if primed or hot else 0.0),
@@ -109,8 +114,8 @@ func _draw() -> void:
 		var n := int(dist / 10.0)
 		for i in n:
 			if i % 2 == 0:
-				var p0 := a.position.lerp(b.position, float(i) / n)
-				var p1 := a.position.lerp(b.position, float(i + 1) / n)
+				var p0 := pa.lerp(pb, float(i) / n)
+				var p1 := pa.lerp(pb, float(i + 1) / n)
 				bt.line(p0, p1, Color(1, 0.35, 0.35, 0.5), 1.5)
 
 	# Pings.
@@ -136,8 +141,13 @@ func _draw() -> void:
 		)
 
 	# Undermined boulders: wobble on their perch, then drop.
+	var frac := (
+		Engine.get_physics_interpolation_fraction()
+		if is_physics_interpolated_and_enabled()
+		else 1.0
+	)
 	for bd in game.boulders:
-		var bp := bd.pos
+		var bp := bd.prev_pos.lerp(bd.pos, frac)
 		if not bd.falling:
 			var wob := sin(t * 40.0) * 2.0
 			bt.arc(bp + Vector2(wob, 0), 15.0, 0, TAU, 20, Color(1, 0.85, 0.4, 0.7), 2.0)
@@ -210,7 +220,7 @@ func _draw() -> void:
 func _draw_magma() -> void:
 	if not game.magma_visible():
 		return
-	var y := game.magma_y
+	var y := game.magma_visual_y()
 	var x0 := -3.0 * World.TILE
 	var x1 := (World.W + 3.0) * World.TILE
 	var bottom := (game.world.h + 4.0) * World.TILE

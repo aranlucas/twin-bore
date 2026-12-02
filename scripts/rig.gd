@@ -124,6 +124,10 @@ var _boulder_hint_t := 0.0
 var _heat_hint_t := 0.0
 var _batch := TriBatch.new()
 
+## Where this node stood at the start of the current physics tick. With
+## physics interpolation on it is drawn between there and `position`.
+var _prev_pos := Vector2.ZERO
+
 
 func stat(key: String) -> float:
 	var v: float = UPGRADE_VALUES[key][levels[key]]
@@ -175,7 +179,24 @@ func _ready() -> void:
 	z_index = 5
 
 
+## Where this node is drawn this frame: between its last two physics ticks.
+## Anything drawn on it from outside (camera, tether, lights) should use this,
+## not `position`, which runs up to one tick ahead of what's on screen.
+func visual_position() -> Vector2:
+	if not is_physics_interpolated_and_enabled():
+		return position
+	return _prev_pos.lerp(position, Engine.get_physics_interpolation_fraction())
+
+
+## Moves there in one step, without sliding through the space between.
+func teleport(to: Vector2) -> void:
+	position = to
+	_prev_pos = to
+	reset_physics_interpolation()
+
+
 func _physics_process(dt: float) -> void:
+	_prev_pos = position
 	anim += dt
 	msg_t = maxf(msg_t - dt, 0.0)
 	recall_cd = maxf(recall_cd - dt, 0.0)
@@ -404,7 +425,7 @@ func _try_recall() -> void:
 	var p := partner()
 	game.fx.burst(position, Color("c77dff"), 24, 200.0)
 	fuel -= RECALL_COST
-	position = p.position + Vector2(0, -4)
+	teleport(p.position + Vector2(0, -4))
 	velocity = Vector2.ZERO
 	recall_cd = RECALL_COOLDOWN
 	game.fx.burst(position, Color("c77dff"), 24, 200.0)
@@ -538,7 +559,7 @@ func _hull_gone(reason: String) -> void:
 
 ## Dropped into a freshly loaded level: patched up and ready.
 func arrive(pos: Vector2) -> void:
-	position = pos
+	teleport(pos)
 	velocity = Vector2.ZERO
 	state = State.NORMAL
 	carrying_core = false
@@ -608,7 +629,7 @@ func tow() -> void:
 	if carrying_core:
 		carrying_core = false
 		game.core_lost(self)
-	position = tow_pos
+	teleport(tow_pos)
 	velocity = Vector2.ZERO
 	state = State.NORMAL
 	var fee := mini(game.bank, 120)

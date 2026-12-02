@@ -143,6 +143,7 @@ var rigs: Array[Rig] = []
 var cams: Array[Camera2D] = []
 var huds: Array[Hud] = []
 
+var _magma_prev_y := 1.0e9  # magma_y at the start of the physics tick
 var _rng := RandomNumberGenerator.new()
 var _shot_path := ""
 var _frame := 0
@@ -167,6 +168,7 @@ class Lift:
 class Boulder:
 	var cell: Vector2i
 	var pos: Vector2
+	var prev_pos: Vector2  ## pos at the start of the physics tick, for drawing
 	var t: float  ## wobble time left
 	var vy := 0.0
 	var falling := false
@@ -175,6 +177,7 @@ class Boulder:
 	func _init(p_cell: Vector2i, p_pos: Vector2, delay: float) -> void:
 		cell = p_cell
 		pos = p_pos
+		prev_pos = p_pos
 		t = delay
 
 
@@ -306,12 +309,15 @@ func _ready() -> void:
 		r.world = world
 		var col: int = s["col"]
 		r.spawn_pos = Vector2(col * World.TILE + 16, -40)
-		r.position = r.spawn_pos
+		r.teleport(r.spawn_pos)
 		r.tow_pos = Vector2((World.PAD_X0 + 1 + 2 * i) * World.TILE + 16, -40)
 		world.add_child(r)
 		rigs.append(r)
 
 		var cam := Camera2D.new()
+		# Moved every frame from _process to follow the rig as drawn, so the
+		# engine mustn't interpolate it a second time.
+		cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		cam.position_smoothing_enabled = true
 		cam.position_smoothing_speed = 7.0
 		cam.zoom = Vector2(zoom, zoom)
@@ -429,7 +435,7 @@ func _process(dt: float) -> void:
 	elapsed += dt
 	card_t = maxf(card_t - dt, 0.0)
 	for i in rigs.size():
-		cams[i].position = rigs[i].position + Vector2(0, -24)
+		cams[i].position = rigs[i].visual_position() + Vector2(0, -24)
 		cams[i].offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * shake_amt[i]
 		shake_amt[i] = move_toward(shake_amt[i], 0.0, dt * 28.0)
 	if transition > 0.0:
@@ -910,7 +916,7 @@ func ride_lift_down(r: Rig, idx: int) -> void:
 	fx.burst(r.position, Color("80ed99"), 20, 180.0)
 	if world.get_tile(cell + Vector2i.UP) != World.AIR:
 		world.set_tile(cell + Vector2i.UP, World.AIR)  # the cage shoves fallen rock aside
-	r.position = world.cell_center(cell + Vector2i.UP)
+	r.teleport(world.cell_center(cell + Vector2i.UP))
 	r.velocity = Vector2.ZERO
 	r.state = Rig.State.NORMAL
 	r.say("Lift: down to %s" % lifts[idx].name, 2.0)
@@ -922,7 +928,7 @@ func ride_lift_up(r: Rig) -> void:
 		r.say("The Core is too unstable for the lift. Haul it up by hand!", 2.5)
 		return
 	fx.burst(r.position, Color("80ed99"), 20, 180.0)
-	r.position = r.tow_pos
+	r.teleport(r.tow_pos)
 	r.velocity = Vector2.ZERO
 	r.say("Lift: up to the depot", 2.0)
 	fx.ring(r.position, Color("80ed99"), 60.0)
@@ -976,6 +982,7 @@ func _update_boulders(dt: float) -> void:
 					b.falling = true
 					world.set_tile(b.cell, World.AIR)
 		else:
+			b.prev_pos = b.pos
 			b.vy = minf(b.vy + Rig.GRAVITY * dt, 700.0)
 			b.pos.y += b.vy * dt
 			var pos := b.pos
@@ -1031,6 +1038,7 @@ func _update_crumbling(dt: float) -> void:
 
 
 func _update_magma(dt: float) -> void:
+	_magma_prev_y = magma_y
 	var bottom := (world.h + 3.0) * World.TILE
 	if not magma_active:
 		magma_y = minf(magma_y + 1400.0 * dt, bottom + 1.0)
@@ -1042,6 +1050,14 @@ func _update_magma(dt: float) -> void:
 			r.scorch(MAGMA_DAMAGE * dt, "Swallowed by the magma!")
 			if randf() < 0.3:
 				fx.burst(r.position, Color("ffb703"), 2, 160.0)
+
+
+## The magma surface as drawn this frame, between its last two physics ticks.
+func magma_visual_y() -> float:
+	# A jump (a level reset, the drain after the Core comes home) shows at once.
+	if not is_physics_interpolated_and_enabled() or absf(magma_y - _magma_prev_y) > 200.0:
+		return magma_y
+	return lerpf(_magma_prev_y, magma_y, Engine.get_physics_interpolation_fraction())
 
 
 func magma_visible() -> bool:

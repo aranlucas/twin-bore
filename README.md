@@ -137,6 +137,11 @@ Both viewports share one World2D, so everything in the world is drawn twice a fr
 - Plain `draw_rect` and same-texture `draw_texture_rect` calls already batch, so particles and spores use those.
 - Nodes only call `queue_redraw()` when something they draw has changed.
 
+Physics runs at 60 Hz, and physics interpolation draws the rigs, the Warden, falling boulders and the magma between ticks, so motion stays smooth on high-refresh screens. Two rules come with it:
+
+- Anything drawn from outside a moving node (cameras, the tether, lights, locators) reads `visual_position()`, not `position`, which runs up to a tick ahead of the screen.
+- A jump (a lift, recall, tow, respawn or level change) goes through `teleport()`, so the node doesn't slide across the gap for a frame.
+
 ## Lint
 
 ```sh

@@ -66,6 +66,33 @@ func _run() -> void:
 	await frames(90)
 	check(p1.on_floor and p2.on_floor, "both rigs land on the surface")
 
+	# --- physics interpolation ------------------------------------------------
+	# Rigs move at 60 Hz but are drawn every frame between their last two ticks.
+	check(p1.is_physics_interpolated_and_enabled(), "physics interpolation is on for the rigs")
+	var start := p1.position
+	p1.teleport(start + Vector2(0, -200))
+	check(p1.visual_position() == p1.position, "a teleported rig is drawn at once where it lands")
+	var drawn_y: Array[float] = []
+	var ahead := false
+	for i in 40:
+		await process_frame
+		drawn_y.append(p1.visual_position().y)
+		ahead = ahead or p1.visual_position().y > p1.position.y + 0.01
+	var smooth := true
+	for i in range(1, drawn_y.size()):
+		smooth = smooth and drawn_y[i] >= drawn_y[i - 1] - 0.01
+	check(smooth and not ahead, "a falling rig is drawn moving steadily, never ahead of its body")
+	# process_frame fires before _process: the camera set during this frame
+	# shows up at the start of the next one.
+	var seen := p1.visual_position()
+	await process_frame
+	check(
+		game.cams[0].position.is_equal_approx(seen + Vector2(0, -24)),
+		"the camera follows the rig as drawn"
+	)
+	p1.teleport(start)
+	await frames(30)
+
 	# --- core loop -------------------------------------------------------------
 	var below := world.cell_of(p1.position) + Vector2i.DOWN
 	world.set_tile(below, World.SUNSTONE)
