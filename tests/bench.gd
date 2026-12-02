@@ -3,7 +3,7 @@ extends SceneTree
 ##   godot --path . --script res://tests/bench.gd -- [--frames=600] [--only=NAME]
 ## Prints one line per scenario, averaged over the measured frames: wall-clock
 ## frame time (mean and p95), CPU time in physics ticks, in _process + _draw,
-## and in render submission, GPU time for all three viewports, and draw calls.
+## and in render submission, and draw calls.
 
 var game: Game
 var world: World
@@ -18,7 +18,6 @@ var _t_pre := 0
 var _acc_phys := 0
 var _acc_proc := 0
 var _acc_render := 0
-var _vps: Array[RID] = []
 
 
 func _initialize() -> void:
@@ -61,11 +60,6 @@ func _run() -> void:
 	p2 = game.rigs[1]
 	game.elapsed = 20.0 # skip the title card
 	game.card_t = 0.0
-	_vps.append(root.get_viewport_rid())
-	for vp in game.find_children("*", "SubViewport", true, false):
-		_vps.append((vp as SubViewport).get_viewport_rid())
-	for rid in _vps:
-		RenderingServer.viewport_set_measure_render_time(rid, true)
 	for h in hide.split(",", false):
 		match h:
 			"hud": for hd in game.huds: hd.visible = false
@@ -75,7 +69,7 @@ func _run() -> void:
 			"backdrop": world.backdrop.visible = false
 			"tiles": world.tilemap.visible = false; world.features.visible = false; world.shadows.visible = false
 			"fx": game.fx.visible = false
-	print("scenario      mean_ms  p95_ms  physics  process  render  gpu_ms  draw_calls")
+	print("scenario      mean_ms  p95_ms  physics  process  render  draw_calls")
 	await _scenario("surface", _stage_surface, Callable())
 	await _scenario("deep_dig", _stage_deep, _tick_dig)
 	await _scenario("particles", _stage_deep, _tick_particles)
@@ -94,7 +88,6 @@ func _scenario(scenario_name: String, stage: Callable, tick: Callable) -> void:
 			tick.call(i)
 		await process_frame
 	var times := PackedFloat64Array()
-	var gpu := 0.0
 	var calls := 0.0
 	_acc_phys = 0
 	_acc_proc = 0
@@ -107,8 +100,6 @@ func _scenario(scenario_name: String, stage: Callable, tick: Callable) -> void:
 		var now := Time.get_ticks_usec()
 		times.append((now - last) / 1000.0)
 		last = now
-		for rid in _vps:
-			gpu += RenderingServer.viewport_get_measured_render_time_gpu(rid)
 		calls += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
 	var sorted := times.duplicate()
 	sorted.sort()
@@ -118,8 +109,8 @@ func _scenario(scenario_name: String, stage: Callable, tick: Callable) -> void:
 	mean /= times.size()
 	var p95 := sorted[int(sorted.size() * 0.95)]
 	var n := float(frames_per) * 1000.0
-	print("%-12s  %7.3f  %6.3f  %7.3f  %7.3f  %6.3f  %6.3f  %10.0f" % [scenario_name, mean, p95,
-		_acc_phys / n, _acc_proc / n, _acc_render / n, gpu / frames_per, calls / frames_per])
+	print("%-12s  %7.3f  %6.3f  %7.3f  %7.3f  %6.3f  %10.0f" % [scenario_name, mean, p95,
+		_acc_phys / n, _acc_proc / n, _acc_render / n, calls / frames_per])
 	for a in ["p1_down", "p2_down", "p1_right", "p2_left"]:
 		Input.action_release(a)
 

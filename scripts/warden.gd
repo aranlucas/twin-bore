@@ -49,6 +49,7 @@ var home := Vector2.ZERO
 
 var _pair := -1
 var _rng := RandomNumberGenerator.new()
+var _batch := TriBatch.new()
 
 
 func _ready() -> void:
@@ -336,51 +337,53 @@ func _check_idle(dt: float) -> void:
 func _draw() -> void:
 	var col := color()
 	var w := game.world
+	var b := _batch
 	# Hall effects are drawn in world space.
-	draw_set_transform(-position)
+	b.xform = Transform2D(0.0, -position)
 	if state == S.SHIELDED:
 		for sw in active:
 			var c := w.cell_center(sw)
 			var on := game.switch_occupant(sw) != null
 			var sc := Color("80ed99") if on else col
-			draw_rect(Rect2(c.x - 14, c.y - 16 - 150, 28, 150), Color(sc.r, sc.g, sc.b, 0.10 + 0.06 * sin(anim * 5.0)))
-			draw_arc(c + Vector2(0, -16), 16.0 + sin(anim * 5.0) * 3.0, PI, TAU, 16, sc, 3.0)
-			draw_colored_polygon(PackedVector2Array([c + Vector2(-7, -50 + sin(anim * 5.0) * 4.0),
-				c + Vector2(7, -50 + sin(anim * 5.0) * 4.0), c + Vector2(0, -38 + sin(anim * 5.0) * 4.0)]), sc)
+			b.rect(Rect2(c.x - 14, c.y - 16 - 150, 28, 150), Color(sc.r, sc.g, sc.b, 0.10 + 0.06 * sin(anim * 5.0)))
+			b.arc(c + Vector2(0, -16), 16.0 + sin(anim * 5.0) * 3.0, PI, TAU, 16, sc, 3.0)
+			b.tri(c + Vector2(-7, -50 + sin(anim * 5.0) * 4.0), c + Vector2(7, -50 + sin(anim * 5.0) * 4.0),
+				c + Vector2(0, -38 + sin(anim * 5.0) * 4.0), sc)
 	var top := float((w.arena["rect"] as Rect2i).position.y * World.TILE)
-	for b in beams:
-		var x: float = b["x"]
-		if b["t"] > 0.0:
+	for beam in beams:
+		var x: float = beam["x"]
+		if beam["t"] > 0.0:
 			var a := 0.25 + 0.35 * absf(sin(anim * 22.0))
-			draw_rect(Rect2(x - 15, top, 30, floor_y - top), Color(1, 0.2, 0.25, a * 0.35))
-			draw_line(Vector2(x, top), Vector2(x, floor_y), Color(1, 0.3, 0.3, a), 2.0)
+			b.rect(Rect2(x - 15, top, 30, floor_y - top), Color(1, 0.2, 0.25, a * 0.35))
+			b.line(Vector2(x, top), Vector2(x, floor_y), Color(1, 0.3, 0.3, a), 2.0)
 		else:
-			draw_rect(Rect2(x - 17, top, 34, floor_y - top), Color(col.r, col.g, col.b, 0.55))
-			draw_rect(Rect2(x - 8, top, 16, floor_y - top), Color(1, 1, 1, 0.9))
+			b.rect(Rect2(x - 17, top, 34, floor_y - top), Color(col.r, col.g, col.b, 0.55))
+			b.rect(Rect2(x - 8, top, 16, floor_y - top), Color(1, 1, 1, 0.9))
 	for wv in waves:
 		var x: float = wv["x"]
 		var d: float = wv["dir"]
-		draw_colored_polygon(PackedVector2Array([Vector2(x - d * 26.0, floor_y), Vector2(x, floor_y - 26.0),
-			Vector2(x + d * 8.0, floor_y)]), Color(col.r, col.g, col.b, 0.85))
-		draw_colored_polygon(PackedVector2Array([Vector2(x - d * 12.0, floor_y), Vector2(x, floor_y - 14.0),
-			Vector2(x + d * 4.0, floor_y)]), Color(1, 1, 1, 0.9))
-	draw_set_transform(Vector2.ZERO)
+		b.tri(Vector2(x - d * 26.0, floor_y), Vector2(x, floor_y - 26.0), Vector2(x + d * 8.0, floor_y),
+			Color(col.r, col.g, col.b, 0.85))
+		b.tri(Vector2(x - d * 12.0, floor_y), Vector2(x, floor_y - 14.0), Vector2(x + d * 4.0, floor_y),
+			Color(1, 1, 1, 0.9))
+	b.xform = Transform2D.IDENTITY
 
 	if state == S.DEAD:
 		_draw_body(Color("23232e"), Color("15151c"), col.darkened(0.7), false)
+		b.flush(get_canvas_item())
 		return
 	var jitter := Vector2.ZERO
 	if state == S.DYING or state == S.STUNNED:
 		jitter = Vector2(randf_range(-2, 2), randf_range(-2, 2))
-	draw_set_transform(jitter)
+	b.xform = Transform2D(0.0, jitter)
 
 	if state == S.SHIELDED:
-		draw_circle(Vector2.ZERO, RADIUS + 16.0, Color(col.r, col.g, col.b, 0.10))
+		b.circle(Vector2.ZERO, RADIUS + 16.0, Color(col.r, col.g, col.b, 0.10))
 		for i in 3:
 			var a0 := anim * 1.4 + i * TAU / 3.0
-			draw_arc(Vector2.ZERO, RADIUS + 16.0, a0, a0 + 1.5, 16, Color(col.r, col.g, col.b, 0.85), 3.0)
+			b.arc(Vector2.ZERO, RADIUS + 16.0, a0, a0 + 1.5, 16, Color(col.r, col.g, col.b, 0.85), 3.0)
 		if slam_t > 0.0:
-			draw_arc(Vector2.ZERO, RADIUS + 24.0, 0.3, PI - 0.3, 16, Color(1, 1, 1, 0.8), 4.0)
+			b.arc(Vector2.ZERO, RADIUS + 24.0, 0.3, PI - 0.3, 16, Color(1, 1, 1, 0.8), 4.0)
 
 	var shell := Color("3d405b")
 	var plate := Color("2b2d42")
@@ -389,27 +392,32 @@ func _draw() -> void:
 	_draw_body(shell, plate, col, state != S.DORMANT)
 
 	if state == S.STUNNED:
-		draw_arc(Vector2.ZERO, RADIUS + 10.0, -PI / 2, -PI / 2 + TAU * stun_t / STUN_TIME, 32, Color("ffd166"), 3.0)
+		b.arc(Vector2.ZERO, RADIUS + 10.0, -PI / 2, -PI / 2 + TAU * stun_t / STUN_TIME, 32, Color("ffd166"), 3.0)
+		b.flush(get_canvas_item())
+		draw_set_transform(jitter)
 		draw_string(ThemeDB.fallback_font, Vector2(-60, -RADIUS - 20), "RAM IT!", HORIZONTAL_ALIGNMENT_CENTER,
 			120, 16, Color("ffd166"))
-	draw_set_transform(Vector2.ZERO)
+		draw_set_transform(Vector2.ZERO)
+	b.xform = Transform2D.IDENTITY
+	b.flush(get_canvas_item())
 
 
 func _draw_body(shell: Color, plate: Color, col: Color, alive: bool) -> void:
+	var b := _batch
 	var pts := PackedVector2Array()
 	for i in 8:
 		pts.append(Vector2.from_angle(i * TAU / 8.0 + PI / 8.0) * RADIUS)
-	draw_colored_polygon(pts, shell)
+	b.convex(pts, shell)
 	pts.append(pts[0])
-	draw_polyline(pts, plate.darkened(0.4), 3.0)
+	b.polyline(pts, plate.darkened(0.4), 3.0)
 	# Rotating fins.
 	for i in 4:
 		var a := (anim * 0.8 if alive else 0.4) + i * TAU / 4.0
 		var d := Vector2.from_angle(a)
-		draw_colored_polygon(PackedVector2Array([d * (RADIUS - 6.0) + d.orthogonal() * 7.0,
-			d * (RADIUS + 12.0), d * (RADIUS - 6.0) - d.orthogonal() * 7.0]), plate)
-	draw_circle(Vector2.ZERO, 24.0, plate)
-	draw_arc(Vector2.ZERO, 24.0, 0, TAU, 24, col.darkened(0.3), 2.0)
+		b.tri(d * (RADIUS - 6.0) + d.orthogonal() * 7.0, d * (RADIUS + 12.0),
+			d * (RADIUS - 6.0) - d.orthogonal() * 7.0, plate)
+	b.circle(Vector2.ZERO, 24.0, plate)
+	b.arc(Vector2.ZERO, 24.0, 0, TAU, 24, col.darkened(0.3), 2.0)
 	# The eye follows the nearest rig.
 	if alive and state != S.STUNNED:
 		var look := Vector2.DOWN
@@ -419,18 +427,18 @@ func _draw_body(shell: Color, plate: Color, col: Color, alive: bool) -> void:
 			if d < best:
 				best = d
 				look = (r.position - position).normalized()
-		draw_circle(Vector2.ZERO, 14.0, Color("f8f9fa"))
-		draw_circle(look * 6.0, 7.0, col)
-		draw_circle(look * 7.0, 3.0, Color("0b0a0f"))
+		b.circle(Vector2.ZERO, 14.0, Color("f8f9fa"))
+		b.circle(look * 6.0, 7.0, col)
+		b.circle(look * 7.0, 3.0, Color("0b0a0f"))
 	elif alive:
-		draw_circle(Vector2.ZERO, 14.0, Color("6c757d") if fmod(anim, 0.3) < 0.15 else Color("adb5bd"))
-		draw_line(Vector2(-8, -8), Vector2(8, 8), Color("212529"), 3.0)
-		draw_line(Vector2(-8, 8), Vector2(8, -8), Color("212529"), 3.0)
+		b.circle(Vector2.ZERO, 14.0, Color("6c757d") if fmod(anim, 0.3) < 0.15 else Color("adb5bd"))
+		b.line(Vector2(-8, -8), Vector2(8, 8), Color("212529"), 3.0)
+		b.line(Vector2(-8, 8), Vector2(8, -8), Color("212529"), 3.0)
 	else:
-		draw_line(Vector2(-12, 0), Vector2(12, 0), col.darkened(0.2), 3.0)
+		b.line(Vector2(-12, 0), Vector2(12, 0), col.darkened(0.2), 3.0)
 	# One pip per shield still standing.
 	for i in PHASES:
 		var p := Vector2(-14.0 + i * 14.0, RADIUS - 9.0)
-		draw_circle(p, 4.0, plate.darkened(0.5))
+		b.circle(p, 4.0, plate.darkened(0.5))
 		if alive and i >= phase:
-			draw_circle(p, 2.8, PHASE_COLOR[i])
+			b.circle(p, 2.8, PHASE_COLOR[i])

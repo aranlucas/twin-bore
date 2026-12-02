@@ -131,6 +131,7 @@ var features: TileMapLayer
 ## Contact shadows on the back wall of open cells, where they meet rock.
 var shadows: TileMapLayer
 var backdrop: Node2D
+var scenery: Node2D
 var wall_tex: ImageTexture
 ## Each: {x0, y0 (interior top-left), switches: [Vector2i, Vector2i] (switch tiles), open, seen,
 ## core, kind ("vault" | "arena"), walls (cells that open), lift (cell that becomes a lift pad),
@@ -146,6 +147,12 @@ var arena := {}
 
 
 func _init() -> void:
+	# The scenery above ground is its own canvas item, so it is culled once the
+	# cameras are underground instead of being submitted every frame.
+	scenery = Node2D.new()
+	scenery.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	scenery.draw.connect(_draw_scenery)
+	add_child(scenery)
 	backdrop = Node2D.new()
 	backdrop.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	backdrop.draw.connect(_draw_backdrop)
@@ -375,6 +382,7 @@ func generate(seed_val: int, lvl := 0) -> void:
 		for x in W:
 			_refresh(Vector2i(x, y))
 	backdrop.queue_redraw()
+	scenery.queue_redraw()
 
 
 func _touches_air(x: int, y: int) -> bool:
@@ -901,16 +909,23 @@ func _build_wall_texture() -> ImageTexture:
 
 # --- backdrop ------------------------------------------------------------------
 
+func _draw_scenery() -> void:
+	var wpx := float(W * TILE)
+	var top := float(sky_limit * TILE) - 400.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242 + level
+	var batch := TriBatch.new()
+	if level == 0:
+		_draw_sky(batch, wpx, top, rng)
+	else:
+		_draw_cavern(batch, wpx, top, rng)
+	batch.flush(scenery.get_canvas_item())
+
+
 func _draw_backdrop() -> void:
 	var wpx := float(W * TILE)
 	var hpx := float(h * TILE)
 	var top := float(sky_limit * TILE) - 400.0
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4242 + level
-	if level == 0:
-		_draw_sky(wpx, top, rng)
-	else:
-		_draw_cavern(wpx, top, rng)
 
 	# Dug-out back wall: rock texture tinted by the stratum, darker with depth.
 	var strata: Array = LEVELS[level]["strata"]
@@ -928,43 +943,45 @@ func _draw_backdrop() -> void:
 	var cliff := Color("2a2430") if level == 0 else Color("1c2733")
 	backdrop.draw_texture_rect(wall_tex, Rect2(-2048, top, 2048, hpx - top + 640), true, cliff)
 	backdrop.draw_texture_rect(wall_tex, Rect2(wpx, top, 2048, hpx - top + 640), true, cliff)
-	backdrop.draw_rect(Rect2(-6, top, 6, hpx - top), cliff.lightened(0.18))
-	backdrop.draw_rect(Rect2(wpx, top, 6, hpx - top), cliff.lightened(0.18))
-	backdrop.draw_rect(Rect2(-2048, hpx, wpx + 4096, 800), Color("0b0a0f"))
+	var batch := TriBatch.new()
+	batch.rect(Rect2(-6, top, 6, hpx - top), cliff.lightened(0.18))
+	batch.rect(Rect2(wpx, top, 6, hpx - top), cliff.lightened(0.18))
+	batch.rect(Rect2(-2048, hpx, wpx + 4096, 800), Color("0b0a0f"))
+	batch.flush(backdrop.get_canvas_item())
 
 
-func _draw_sky(wpx: float, top: float, rng: RandomNumberGenerator) -> void:
+func _draw_sky(batch: TriBatch, wpx: float, top: float, rng: RandomNumberGenerator) -> void:
 	var sky_top := Color("141b3d")
 	var sky_mid := Color("5b3a6e")
 	var sky_bot := Color("f0a07a")
-	backdrop.draw_rect(Rect2(-2048, top - 2000, wpx + 4096, 2000), sky_top)
+	batch.rect(Rect2(-2048, top - 2000, wpx + 4096, 2000), sky_top)
 	var bands := 40
 	for i in bands:
 		var f := float(i) / (bands - 1)
 		var c := sky_top.lerp(sky_mid, f / 0.55) if f < 0.55 else sky_mid.lerp(sky_bot, (f - 0.55) / 0.45)
-		backdrop.draw_rect(Rect2(-2048, lerpf(top, 0.0, float(i) / bands), wpx + 4096, -top / bands + 1.0), c)
+		batch.rect(Rect2(-2048, lerpf(top, 0.0, float(i) / bands), wpx + 4096, -top / bands + 1.0), c)
 	for i in 160:
 		var p := Vector2(rng.randf_range(-300, wpx + 300), rng.randf_range(top, -330))
 		var a := clampf((-330 - p.y) / 500.0, 0.1, 0.9) * rng.randf_range(0.4, 1.0)
-		backdrop.draw_rect(Rect2(p, Vector2(2, 2) if rng.randf() < 0.2 else Vector2(1, 1)), Color(1, 1, 1, a))
+		batch.rect(Rect2(p, Vector2(2, 2) if rng.randf() < 0.2 else Vector2(1, 1)), Color(1, 1, 1, a))
 	var sun := Vector2(wpx * 0.72, -215)
 	for i in 5:
-		backdrop.draw_circle(sun, 130.0 - i * 18.0, Color(1.0, 0.8, 0.55, 0.05 + i * 0.015))
-	backdrop.draw_circle(sun, 52, Color("ffe2ad"))
-	backdrop.draw_circle(sun + Vector2(-8, -8), 36, Color("fff1d0"))
+		batch.circle(sun, 130.0 - i * 18.0, Color(1.0, 0.8, 0.55, 0.05 + i * 0.015))
+	batch.circle(sun, 52, Color("ffe2ad"))
+	batch.circle(sun + Vector2(-8, -8), 36, Color("fff1d0"))
 	# A second, ringed moon.
 	var moon := Vector2(wpx * 0.2, -520)
-	backdrop.draw_circle(moon, 22, Color("b8a9c9"))
-	backdrop.draw_circle(moon + Vector2(6, -4), 20, Color("d6cadd"))
-	backdrop.draw_arc(moon, 34, -0.5, PI + 0.5, 24, Color(0.85, 0.8, 0.9, 0.5), 2.0)
+	batch.circle(moon, 22, Color("b8a9c9"))
+	batch.circle(moon + Vector2(6, -4), 20, Color("d6cadd"))
+	batch.arc(moon, 34, -0.5, PI + 0.5, 24, Color(0.85, 0.8, 0.9, 0.5), 2.0)
 	# Clouds.
 	for i in 7:
 		var c := Vector2(rng.randf_range(-100, wpx + 100), rng.randf_range(-430, -250))
 		var col := Color(1.0, 0.75, 0.7, 0.18)
 		for k in 5:
-			backdrop.draw_set_transform(c + Vector2(k * 26 - 52, rng.randf_range(-5, 5)), 0.0, Vector2(2.4, 0.7))
-			backdrop.draw_circle(Vector2.ZERO, rng.randf_range(12, 20), col)
-		backdrop.draw_set_transform(Vector2.ZERO)
+			batch.xform = Transform2D(0.0, Vector2(2.4, 0.7), 0.0, c + Vector2(k * 26 - 52, rng.randf_range(-5, 5)))
+			batch.circle(Vector2.ZERO, rng.randf_range(12, 20), col)
+		batch.xform = Transform2D.IDENTITY
 	# Three ranges of mesas, nearer ones darker.
 	var cols := [Color("8a5d7a"), Color("6d4c63"), Color("4a3550")]
 	for layer in 3:
@@ -983,28 +1000,28 @@ func _draw_sky(wpx: float, top: float, rng: RandomNumberGenerator) -> void:
 				pts.append(Vector2(x + gap - 10, -hh * 0.3))
 				x += gap
 		pts.append(Vector2(x, 0))
-		backdrop.draw_colored_polygon(pts, cols[layer])
-		backdrop.draw_polyline(pts, Color(cols[layer]).lightened(0.16), 2.0)
+		batch.polygon(pts, cols[layer])
+		batch.polyline(pts, Color(cols[layer]).lightened(0.16), 2.0)
 	# Dead trees and rocks on the far ridge line.
 	for i in 16:
 		var bx := rng.randf_range(-200, wpx + 200)
 		var col := Color("2e2136")
 		if i % 3 == 0:
-			backdrop.draw_circle(Vector2(bx, 0), rng.randf_range(8, 16), col)
+			batch.circle(Vector2(bx, 0), rng.randf_range(8, 16), col)
 		else:
 			var th := rng.randf_range(26, 48)
-			backdrop.draw_line(Vector2(bx, 0), Vector2(bx, -th), col, 3.0)
-			backdrop.draw_line(Vector2(bx, -th * 0.5), Vector2(bx - 12, -th * 0.8), col, 2.0)
-			backdrop.draw_line(Vector2(bx, -th * 0.7), Vector2(bx + 10, -th * 1.0), col, 2.0)
+			batch.line(Vector2(bx, 0), Vector2(bx, -th), col, 3.0)
+			batch.line(Vector2(bx, -th * 0.5), Vector2(bx - 12, -th * 0.8), col, 2.0)
+			batch.line(Vector2(bx, -th * 0.7), Vector2(bx + 10, -th * 1.0), col, 2.0)
 
 
-func _draw_cavern(wpx: float, top: float, rng: RandomNumberGenerator) -> void:
+func _draw_cavern(batch: TriBatch, wpx: float, top: float, rng: RandomNumberGenerator) -> void:
 	var c_top := Color("06141c")
 	var c_bot := Color("123a44")
-	backdrop.draw_rect(Rect2(-2048, top - 2000, wpx + 4096, 2000), c_top)
+	batch.rect(Rect2(-2048, top - 2000, wpx + 4096, 2000), c_top)
 	var bands := 24
 	for i in bands:
-		backdrop.draw_rect(Rect2(-2048, lerpf(top, 0.0, float(i) / bands), wpx + 4096, -top / bands + 1.0),
+		batch.rect(Rect2(-2048, lerpf(top, 0.0, float(i) / bands), wpx + 4096, -top / bands + 1.0),
 			c_top.lerp(c_bot, float(i) / (bands - 1)))
 	# Giant crystals glowing in the distance.
 	for i in 22:
@@ -1014,21 +1031,20 @@ func _draw_cavern(wpx: float, top: float, rng: RandomNumberGenerator) -> void:
 		var lean := rng.randf_range(-0.35, 0.35) * hh
 		var col := Color("2dd4bf") if i % 3 != 0 else Color("a78bfa")
 		col.a = rng.randf_range(0.12, 0.3)
-		backdrop.draw_colored_polygon(PackedVector2Array([Vector2(bx - w, 0), Vector2(bx + lean, -hh),
-			Vector2(bx + w, 0)]), col)
-		backdrop.draw_colored_polygon(PackedVector2Array([Vector2(bx - w, 0), Vector2(bx + lean, -hh),
-			Vector2(bx - w * 0.2, 0)]), Color(col.r, col.g, col.b, col.a * 0.8))
+		batch.tri(Vector2(bx - w, 0), Vector2(bx + lean, -hh), Vector2(bx + w, 0), col)
+		batch.tri(Vector2(bx - w, 0), Vector2(bx + lean, -hh), Vector2(bx - w * 0.2, 0),
+			Color(col.r, col.g, col.b, col.a * 0.8))
 	# Rock ceiling with stalactites.
 	var ceil_y := float(sky_limit * TILE)
-	backdrop.draw_texture_rect(wall_tex, Rect2(-2048, ceil_y - 1200, wpx + 4096, 1200), true, Color("16212b"))
+	batch.flush(scenery.get_canvas_item())
+	scenery.draw_texture_rect(wall_tex, Rect2(-2048, ceil_y - 1200, wpx + 4096, 1200), true, Color("16212b"))
 	var x := -200.0
 	while x < wpx + 200:
 		var w := rng.randf_range(18, 60)
 		var hh := rng.randf_range(20, 150)
-		backdrop.draw_colored_polygon(PackedVector2Array([Vector2(x, ceil_y), Vector2(x + w, ceil_y),
-			Vector2(x + w * 0.5, ceil_y + hh)]), Color("111a22"))
+		batch.tri(Vector2(x, ceil_y), Vector2(x + w, ceil_y), Vector2(x + w * 0.5, ceil_y + hh), Color("111a22"))
 		x += w * rng.randf_range(0.6, 1.4)
 	# Drifting spores.
 	for i in 120:
 		var p := Vector2(rng.randf_range(-200, wpx + 200), rng.randf_range(ceil_y, -6))
-		backdrop.draw_circle(p, rng.randf_range(1.0, 2.2), Color(0.55, 1.0, 0.9, rng.randf_range(0.15, 0.6)))
+		batch.circle(p, rng.randf_range(1.0, 2.2), Color(0.55, 1.0, 0.9, rng.randf_range(0.15, 0.6)))

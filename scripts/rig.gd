@@ -91,6 +91,7 @@ var msg := ""
 var msg_t := 0.0
 var _boulder_hint_t := 0.0
 var _heat_hint_t := 0.0
+var _batch := TriBatch.new()
 
 
 func stat(key: String) -> float:
@@ -561,7 +562,8 @@ func _draw() -> void:
 	var shake := Vector2.ZERO
 	if state == State.DIGGING or ram_t > 0.0:
 		shake = Vector2(randf_range(-1, 1), randf_range(-1, 1))
-	draw_set_transform(shake)
+	var b := _batch
+	b.xform = Transform2D(0.0, shake)
 	var downed := state == State.DOWNED
 	var body := body_color if not downed else body_color.darkened(0.6)
 	var dark := body.darkened(0.45)
@@ -570,12 +572,12 @@ func _draw() -> void:
 
 	if game.bursting():
 		var aura := 0.5 + 0.3 * sin(anim * 14.0)
-		draw_arc(Vector2.ZERO, 24.0 + sin(anim * 9.0) * 2.0, 0, TAU, 24, Color(1.0, 0.82, 0.4, aura), 3.0)
-		draw_circle(Vector2.ZERO, 22.0, Color(1.0, 0.82, 0.4, 0.14))
+		b.arc(Vector2.ZERO, 24.0 + sin(anim * 9.0) * 2.0, 0, TAU, 24, Color(1.0, 0.82, 0.4, aura), 3.0)
+		b.circle(Vector2.ZERO, 22.0, Color(1.0, 0.82, 0.4, 0.14))
 	if carrying_core:
 		var glow := 0.25 + 0.1 * sin(anim * 5.0)
-		draw_circle(Vector2.ZERO, 30.0, Color(1.0, 0.62, 0.0, glow * 0.5))
-		draw_circle(Vector2.ZERO, 22.0, Color(1.0, 0.75, 0.2, glow))
+		b.circle(Vector2.ZERO, 30.0, Color(1.0, 0.62, 0.0, glow * 0.5))
+		b.circle(Vector2.ZERO, 22.0, Color(1.0, 0.75, 0.2, glow))
 
 	# Headlamp beam.
 	if not downed:
@@ -587,20 +589,17 @@ func _draw() -> void:
 			var r2: float = reach * float(k[0])
 			var spread: float = r2 * float(k[1])
 			var near := Color(1.0, 0.95, 0.7, float(k[2]))
-			draw_polygon(PackedVector2Array([src + Vector2(0, -2), src + Vector2(r2 * f, -spread),
+			b.convex_shaded(PackedVector2Array([src + Vector2(0, -2), src + Vector2(r2 * f, -spread),
 				src + Vector2(r2 * f, spread), src + Vector2(0, 2)]), PackedColorArray([near, far, far, near]))
-		draw_circle(src, 2.5, Color(1.0, 0.97, 0.8, 0.9))
-		draw_circle(src, 5.0, Color(1.0, 0.95, 0.7, 0.18))
+		b.circle(src, 2.5, Color(1.0, 0.97, 0.8, 0.9))
+		b.circle(src, 5.0, Color(1.0, 0.95, 0.7, 0.18))
 
 	if thrusting and state == State.NORMAL:
 		var fl: float = 8.0 + sin(anim * 45.0) * 3.0 + 2.0 * levels["thruster"]
 		for sx in [-8.0, 8.0]:
-			draw_colored_polygon(PackedVector2Array([Vector2(sx - 5, 12), Vector2(sx + 5, 12),
-				Vector2(sx, 12 + fl + 5)]), Color(1.0, 0.45, 0.1, 0.55))
-			draw_colored_polygon(PackedVector2Array([Vector2(sx - 4, 12), Vector2(sx + 4, 12),
-				Vector2(sx, 12 + fl + 2)]), Color("ff9f1c"))
-			draw_colored_polygon(PackedVector2Array([Vector2(sx - 2, 12), Vector2(sx + 2, 12),
-				Vector2(sx, 12 + fl * 0.6)]), Color("fff3b0"))
+			b.tri(Vector2(sx - 5, 12), Vector2(sx + 5, 12), Vector2(sx, 12 + fl + 5), Color(1.0, 0.45, 0.1, 0.55))
+			b.tri(Vector2(sx - 4, 12), Vector2(sx + 4, 12), Vector2(sx, 12 + fl + 2), Color("ff9f1c"))
+			b.tri(Vector2(sx - 2, 12), Vector2(sx + 2, 12), Vector2(sx, 12 + fl * 0.6), Color("fff3b0"))
 
 	var busy := state == State.DIGGING or ram_t > 0.0
 	var spin := fmod(anim * (12.0 if busy else 2.0), 1.0)
@@ -613,74 +612,74 @@ func _draw() -> void:
 
 	# Treads: a rounded track with wheels that turn as the rig drives.
 	var track := Color("1b1b2f")
-	draw_rect(Rect2(-11, 5, 22, 8), track)
-	draw_circle(Vector2(-11, 9), 4.0, track)
-	draw_circle(Vector2(11, 9), 4.0, track)
+	b.rect(Rect2(-11, 5, 22, 8), track)
+	b.circle(Vector2(-11, 9), 4.0, track)
+	b.circle(Vector2(11, 9), 4.0, track)
 	var roll := position.x / 5.0
 	for i in 4:
 		var wc := Vector2(-10.5 + i * 7, 9)
-		draw_circle(wc, 2.8, Color("8d99ae"))
-		draw_circle(wc, 1.2, Color("495057"))
-		draw_line(wc, wc + Vector2.from_angle(roll + i) * 2.6, Color("343a40"), 1.0)
+		b.circle(wc, 2.8, Color("8d99ae"))
+		b.circle(wc, 1.2, Color("495057"))
+		b.line(wc, wc + Vector2.from_angle(roll + i) * 2.6, Color("343a40"), 1.0)
 	for i in 6:
 		var lx := -13.0 + fposmod(i * 5.0 + position.x * 0.5, 27.0)
-		draw_line(Vector2(lx, 13), Vector2(lx + 2, 13), Color("6c757d"), 1.0)
+		b.line(Vector2(lx, 13), Vector2(lx + 2, 13), Color("6c757d"), 1.0)
 
 	# Fuel tank on the back grows with tank upgrades.
 	var tank_h: float = 7.0 + 1.5 * levels["tank"]
 	var tank_x := -16.0 if f > 0.0 else 12.0
-	draw_rect(Rect2(tank_x, 4.0 - tank_h, 4, tank_h), Color("6c757d") if not downed else Color("3a3d40"))
-	draw_rect(Rect2(tank_x, 4.0 - tank_h, 4, 2), Color("adb5bd") if not downed else Color("3a3d40"))
+	b.rect(Rect2(tank_x, 4.0 - tank_h, 4, tank_h), Color("6c757d") if not downed else Color("3a3d40"))
+	b.rect(Rect2(tank_x, 4.0 - tank_h, 4, 2), Color("adb5bd") if not downed else Color("3a3d40"))
 
 	# Hull.
 	var hull_poly := PackedVector2Array([Vector2(-12, 6), Vector2(-12, -8), Vector2(-9, -11),
 		Vector2(9, -11), Vector2(12, -8), Vector2(12, 6)])
-	draw_colored_polygon(hull_poly, body)
-	draw_rect(Rect2(-11, -10, 22, 3), lite)
-	draw_rect(Rect2(-12, 1, 24, 5), dark)
-	draw_polyline(hull_poly, dark.darkened(0.3), 1.5)
+	b.convex(hull_poly, body)
+	b.rect(Rect2(-11, -10, 22, 3), lite)
+	b.rect(Rect2(-12, 1, 24, 5), dark)
+	b.polyline(hull_poly, dark.darkened(0.3), 1.5)
 	for rx in [-9.0, 9.0]:
-		draw_rect(Rect2(rx - 0.5, 3, 1.5, 1.5), lite)
+		b.rect(Rect2(rx - 0.5, 3, 1.5, 1.5), lite)
 	# Hull plating upgrades add armour bands.
 	for i in int(levels["hull"]):
-		draw_line(Vector2(-11 + i * 4.5, -1), Vector2(-9 + i * 4.5, -1), Color("dee2e6"), 1.5)
+		b.line(Vector2(-11 + i * 4.5, -1), Vector2(-9 + i * 4.5, -1), Color("dee2e6"), 1.5)
 	# Cabin window.
 	var win := Rect2(-5 + f * 2, -9, 9, 7)
-	draw_rect(win.grow(1), dark.darkened(0.3))
-	draw_rect(win, Color("bde0fe") if not downed else Color("2b2b2b"))
+	b.rect(win.grow(1), dark.darkened(0.3))
+	b.rect(win, Color("bde0fe") if not downed else Color("2b2b2b"))
 	if not downed:
-		draw_rect(Rect2(win.position, Vector2(3, 2)), Color.WHITE)
-		draw_rect(Rect2(win.position + Vector2(0, 5), Vector2(9, 2)), Color("7fb2d9"))
+		b.rect(Rect2(win.position, Vector2(3, 2)), Color.WHITE)
+		b.rect(Rect2(win.position + Vector2(0, 5), Vector2(9, 2)), Color("7fb2d9"))
 	# Exhaust stack and antenna.
-	draw_rect(Rect2(-9 * f - 2, -16, 4, 6), Color("495057"))
-	draw_rect(Rect2(-9 * f - 3, -17, 6, 2), Color("343a40"))
-	draw_line(Vector2(7 * f, -11), Vector2(8 * f, -19), Color("adb5bd"), 1.0)
+	b.rect(Rect2(-9 * f - 2, -16, 4, 6), Color("495057"))
+	b.rect(Rect2(-9 * f - 3, -17, 6, 2), Color("343a40"))
+	b.line(Vector2(7 * f, -11), Vector2(8 * f, -19), Color("adb5bd"), 1.0)
 	var tip := Color("80ed99") if game.linked else Color("8d99ae")
 	if downed:
 		tip = Color("ff595e")
-	draw_circle(Vector2(8 * f, -19), 1.8, tip)
+	b.circle(Vector2(8 * f, -19), 1.8, tip)
 	if heat_shield:
-		draw_line(Vector2(-12, -12), Vector2(12, -12), Color("ff6d00"), 2.0)
-		draw_line(Vector2(-13, -12), Vector2(-13, 4), Color("ff6d00"), 1.0)
-		draw_line(Vector2(13, -12), Vector2(13, 4), Color("ff6d00"), 1.0)
+		b.line(Vector2(-12, -12), Vector2(12, -12), Color("ff6d00"), 2.0)
+		b.line(Vector2(-13, -12), Vector2(-13, 4), Color("ff6d00"), 1.0)
+		b.line(Vector2(13, -12), Vector2(13, 4), Color("ff6d00"), 1.0)
 
 	# A battered hull smokes.
 	if not downed and hull < max_hull() * 0.3:
 		for i in 2:
 			var sp := Vector2(sin(anim * 3.0 + i * 2.0) * 4.0 - 9 * f, -18.0 - fmod(anim * 26.0 + i * 11.0, 22.0))
-			draw_circle(sp, 3.5, Color(0.2, 0.2, 0.2, 0.45))
+			b.circle(sp, 3.5, Color(0.2, 0.2, 0.2, 0.45))
 
 	if downed:
 		for i in 3:
 			var p := Vector2(sin(anim * 2.0 + i) * 6.0, -14.0 - fmod(anim * 22.0 + i * 9.0, 26.0))
-			draw_circle(p, 5.0, Color(0.25, 0.25, 0.25, 0.6))
+			b.circle(p, 5.0, Color(0.25, 0.25, 0.25, 0.6))
 		if fmod(anim, 0.8) < 0.4:
-			draw_circle(Vector2(0, -13), 3.5, Color("ff595e"))
+			b.circle(Vector2(0, -13), 3.5, Color("ff595e"))
 		if rescue_t > 0.0:
-			draw_arc(Vector2.ZERO, 22.0, -PI / 2, -PI / 2 + TAU * rescue_t / RESCUE_TIME, 24,
+			b.arc(Vector2.ZERO, 22.0, -PI / 2, -PI / 2 + TAU * rescue_t / RESCUE_TIME, 24,
 				Color("80ed99"), 3.0)
 
-	draw_set_transform(Vector2.ZERO)
+	b.flush(get_canvas_item())
 	var font := ThemeDB.fallback_font
 	var tag := label if not downed else "%s  %ds" % [label, ceili(down_timer)]
 	draw_string(font, Vector2(-29, -23), tag, HORIZONTAL_ALIGNMENT_CENTER, 60, 12, Color(0, 0, 0, 0.7))
@@ -692,10 +691,10 @@ func _draw_drill(base: Vector2, dir: Vector2, spin: float) -> void:
 	var perp := Vector2(-dir.y, dir.x)
 	var tint: Color = DRILL_TINT[levels["drill"]]
 	var tip: Vector2 = base + dir * (11.0 + levels["drill"])
-	draw_colored_polygon(PackedVector2Array([base + perp * 6.0, base - perp * 6.0, tip]), tint)
-	draw_colored_polygon(PackedVector2Array([base + perp * 6.0, base + perp * 1.0, tip]), tint.lightened(0.35))
+	_batch.tri(base + perp * 6.0, base - perp * 6.0, tip, tint)
+	_batch.tri(base + perp * 6.0, base + perp * 1.0, tip, tint.lightened(0.35))
 	for k in 3:
 		var t := (k + spin) / 3.0
 		var c := base + dir * (t * 10.0)
 		var w := (1.0 - t) * 6.0
-		draw_line(c + perp * w, c - perp * w, tint.darkened(0.55), 1.5)
+		_batch.line(c + perp * w, c - perp * w, tint.darkened(0.55), 1.5)

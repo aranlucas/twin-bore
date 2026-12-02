@@ -38,6 +38,15 @@ var dark_mat: ShaderMaterial
 ## with the Overlay, which paints their coloured glow.
 var tile_lights: Array = []
 var _scan_t := 0.0
+## Shapes for the current layer go into one triangle batch and text is queued,
+## so the HUD costs a couple of draw calls instead of one per panel, bar and
+## string. _layer() paints both; call it before anything that must cover them.
+var _b := TriBatch.new()
+var _text_pos := PackedVector2Array()
+var _text_str := PackedStringArray()
+var _text_fmt := PackedInt32Array() # font size << 2 | horizontal alignment
+var _text_width := PackedFloat32Array()
+var _text_color := PackedColorArray()
 
 
 func _ready() -> void:
@@ -127,6 +136,7 @@ func _draw() -> void:
 	_draw_warden_bar(sz)
 
 	if rig.state == Rig.State.MENU:
+		_layer()
 		_draw_menu(sz)
 	elif rig.at_depot and rig.state == Rig.State.NORMAL:
 		_center_text(sz.y - 70, "DEPOT  -  press [%s] to shop" % rig.action_key, 16, Color("ffd166"))
@@ -136,6 +146,7 @@ func _draw() -> void:
 	elif rig.at_lift and rig.state == Rig.State.NORMAL:
 		_center_text(sz.y - 70, "LIFT STATION  -  press [%s] to ride up to the depot" % rig.action_key, 16, Color("80ed99"))
 	if rig.state == Rig.State.DOWNED:
+		_layer()
 		_panel(Rect2(sz.x * 0.5 - 190, sz.y * 0.62, 380, 64), 0.7)
 		_center_text(sz.y * 0.62 + 26, "DOWN: %s  %ds" % [rig.down_reason, ceili(rig.down_timer)], 18, Color("ff6b6b"))
 		_center_text(sz.y * 0.62 + 50, "%s can revive you. [%s] ping for help   [%s] call the tow" \
@@ -148,15 +159,17 @@ func _draw() -> void:
 	if game.card_t > 0.0 and not game.show_end:
 		var a3 := clampf(game.card_t, 0.0, 1.0)
 		var card_y := sz.y * 0.335
+		_layer()
 		_panel(Rect2(0, card_y - 34, sz.x, 78), a3 * 0.6)
-		draw_rect(Rect2(0, card_y - 34, sz.x, 2), Color(1, 0.84, 0.4, a3 * 0.8))
-		draw_rect(Rect2(0, card_y + 42, sz.x, 2), Color(1, 0.84, 0.4, a3 * 0.8))
+		_b.rect(Rect2(0, card_y - 34, sz.x, 2), Color(1, 0.84, 0.4, a3 * 0.8))
+		_b.rect(Rect2(0, card_y + 42, sz.x, 2), Color(1, 0.84, 0.4, a3 * 0.8))
 		_center_text(card_y, game.card_title, 30, Color(1, 0.84, 0.4, a3))
 		_center_text(card_y + 28, game.card_sub, 13, Color(1, 1, 1, a3))
 
 	if game.elapsed < 12.0 and rig.state != Rig.State.MENU and rig.state != Rig.State.DOWNED:
 		var a2 := clampf((12.0 - game.elapsed) / 2.0, 0.0, 1.0)
 		var y := sz.y * 0.64
+		_layer()
 		_panel(Rect2(sz.x * 0.5 - 230, y, 460, 108), a2 * 0.65)
 		_center_text(y + 30, "TWIN BORE", 24, Color(1, 0.84, 0.4, a2))
 		_center_text(y + 56, "Dig, haul ore to the DEPOT, upgrade your rig.", 14, Color(1, 1, 1, a2))
@@ -181,16 +194,19 @@ func _draw() -> void:
 		_center_text(sz.y - 40, "$%s banked - the Core awaits below" % Game.fmt(Game.GOAL), 14, Color("ffd166"))
 
 	if game.show_end:
+		_layer()
 		_draw_end(sz)
 	var fade := game.fade()
 	if fade > 0.0:
-		draw_rect(Rect2(Vector2.ZERO, sz), Color(0.03, 0.0, 0.06, fade))
+		_layer()
+		_b.rect(Rect2(Vector2.ZERO, sz), Color(0.03, 0.0, 0.06, fade))
 		_center_text(sz.y * 0.5, "DESCENDING...", 22, Color(0.88, 0.67, 1.0, fade))
+	_layer()
 
 
 func _draw_gauges() -> void:
 	_panel(Rect2(10, 10, 236, 142))
-	draw_rect(Rect2(10, 18, 3, 126), rig.body_color) # this player's colour down the edge
+	_b.rect(Rect2(10, 18, 3, 126), rig.body_color) # this player's colour down the edge
 	_text(Vector2(22, 34), rig.label, 20, rig.body_color.lightened(0.25))
 	_text(Vector2(62, 33), "Depth %d m" % game.depth_m(rig.position), 15, Color.WHITE)
 	if rig.position.y / World.TILE >= game.world.heat_row and not rig.heat_shield:
@@ -208,9 +224,9 @@ func _draw_gauges() -> void:
 	for i in mini(rig.cargo.size(), 16):
 		var gem: Color = World.GEM_COLOR[rig.cargo[i]]
 		var gp := Vector2(cx + (i % 8) * 14 + 5, 96 + (i / 8) * 12)
-		draw_colored_polygon(PackedVector2Array([gp + Vector2(0, -5), gp + Vector2(5, 0), gp + Vector2(0, 5),
+		_b.convex(PackedVector2Array([gp + Vector2(0, -5), gp + Vector2(5, 0), gp + Vector2(0, 5),
 			gp + Vector2(-5, 0)]), gem)
-		draw_line(gp + Vector2(-3, -1), gp + Vector2(0, -4), gem.lightened(0.6), 1.0)
+		_b.line(gp + Vector2(-3, -1), gp + Vector2(0, -4), gem.lightened(0.6), 1.0)
 	if rig.carrying_core:
 		_text(Vector2(22, 120), "CARRYING THE CORE", 13, Color("ff9e00"))
 	_text(Vector2(22, 140), "Charges: %d" % rig.charges, 14, Color("e0e1dd"))
@@ -244,7 +260,7 @@ func _draw_team(sz: Vector2) -> void:
 	var cr := Rect2(x + 46, 105, 156, 8)
 	if lv < Game.PERK_BURST:
 		_text(Vector2(x, 113), "Burst", 12, Color(1, 1, 1, 0.3))
-		draw_rect(cr, Color(0, 0, 0, 0.4))
+		_b.rect(cr, Color(0, 0, 0, 0.4))
 	elif game.bursting():
 		_text(Vector2(x, 113), "BURST", 12, Color("ffd166"))
 		_bar(cr, game.burst_t / Game.BURST_TIME, Color("ffd166"), "", true)
@@ -273,10 +289,10 @@ func _draw_team(sz: Vector2) -> void:
 		var c := Vector2(x + 62 + i * 22, 167 + y_off)
 		var has := game.has_relic(ids[i])
 		var col: Color = Game.RELICS[ids[i]][2] if has else Color(1, 1, 1, 0.14)
-		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -8), c + Vector2(7, 0), c + Vector2(0, 8),
+		_b.convex(PackedVector2Array([c + Vector2(0, -8), c + Vector2(7, 0), c + Vector2(0, 8),
 			c + Vector2(-7, 0)]), col)
 		if has:
-			draw_line(c + Vector2(-4, -2), c + Vector2(0, -6), Color.WHITE, 1.5)
+			_b.line(c + Vector2(-4, -2), c + Vector2(0, -6), Color.WHITE, 1.5)
 
 
 ## A strip down the left edge: the whole level at a glance.
@@ -287,15 +303,15 @@ func _draw_depth_map(sz: Vector2) -> void:
 	var x := 16.0
 	var span := bot - top
 	_panel(Rect2(x - 6, top - 10, 22, span + 20), 0.45)
-	draw_rect(Rect2(x, top, 10, span), Color(1, 1, 1, 0.08))
+	_b.rect(Rect2(x, top, 10, span), Color(1, 1, 1, 0.08))
 	var strata: Array = World.LEVELS[w.level]["strata"]
 	for i in strata.size():
 		var y0 := top + span * float(strata[i][0]) / w.h
 		var y1 := bot if i == strata.size() - 1 else top + span * float(strata[i + 1][0]) / w.h
-		draw_rect(Rect2(x, y0, 10, y1 - y0), Color(World.BASE_COLOR[int(strata[i][1])]).lightened(0.1))
+		_b.rect(Rect2(x, y0, 10, y1 - y0), Color(World.BASE_COLOR[int(strata[i][1])]).lightened(0.1))
 	if w.heat_row < w.h:
 		var hy := top + span * float(w.heat_row) / w.h
-		draw_line(Vector2(x - 2, hy), Vector2(x + 12, hy), Color("ff6d00"), 1.0)
+		_b.line(Vector2(x - 2, hy), Vector2(x + 12, hy), Color("ff6d00"), 1.0)
 	for v in w.vaults:
 		var vy := top + span * float(v["y0"]) / w.h
 		var col := Color("72efdd")
@@ -305,18 +321,18 @@ func _draw_depth_map(sz: Vector2) -> void:
 			col = Color("ff9e00")
 		elif v["kind"] == "arena":
 			col = Color("f43f5e")
-		draw_rect(Rect2(x - 1, vy - 2, 12, 5), col if v["seen"] or v["open"] else Color(1, 1, 1, 0.3))
+		_b.rect(Rect2(x - 1, vy - 2, 12, 5), col if v["seen"] or v["open"] else Color(1, 1, 1, 0.3))
 	if game.magma_visible():
 		var my := top + span * clampf(game.magma_y / (w.h * World.TILE), 0.0, 1.0)
-		draw_rect(Rect2(x, my, 10, bot - my), Color(1.0, 0.4, 0.05, 0.85))
-		draw_line(Vector2(x - 3, my), Vector2(x + 13, my), Color("ffd166"), 2.0)
-	draw_rect(Rect2(x, top, 10, span), Color(1, 1, 1, 0.3), false, 1.0)
-	draw_rect(Rect2(x - 3, top - 5, 16, 4), Color("ffd166")) # the depot
+		_b.rect(Rect2(x, my, 10, bot - my), Color(1.0, 0.4, 0.05, 0.85))
+		_b.line(Vector2(x - 3, my), Vector2(x + 13, my), Color("ffd166"), 2.0)
+	_b.rect_outline(Rect2(x, top, 10, span), Color(1, 1, 1, 0.3), 1.0)
+	_b.rect(Rect2(x - 3, top - 5, 16, 4), Color("ffd166")) # the depot
 	for r in game.rigs:
 		var ry := top + span * clampf(r.position.y / (w.h * World.TILE), 0.0, 1.0)
 		var px := x + 12.0 if r == rig else x - 2.0
 		var dirx := 1.0 if r == rig else -1.0
-		draw_colored_polygon(PackedVector2Array([Vector2(px, ry), Vector2(px + 7.0 * dirx, ry - 5.0),
+		_b.convex(PackedVector2Array([Vector2(px, ry), Vector2(px + 7.0 * dirx, ry - 5.0),
 			Vector2(px + 7.0 * dirx, ry + 5.0)]), r.body_color if r.state != Rig.State.DOWNED else Color("ff595e"))
 
 
@@ -331,14 +347,14 @@ func _draw_warden_bar(sz: Vector2) -> void:
 	var seg := (w - 8.0) / Warden.PHASES
 	for i in Warden.PHASES:
 		var sr := Rect2(r.position.x + i * (seg + 4.0), r.position.y, seg, r.size.y)
-		draw_rect(sr, Color(0, 0, 0, 0.6))
+		_b.rect(sr, Color(0, 0, 0, 0.6))
 		var fill := 0.0
 		if i > wd.phase:
 			fill = 1.0
 		elif i == wd.phase:
 			fill = clampf(wd.hp / Warden.PHASE_HP, 0.0, 1.0)
-		draw_rect(Rect2(sr.position, Vector2(sr.size.x * fill, sr.size.y)), Warden.PHASE_COLOR[i])
-		draw_rect(sr, Color(1, 1, 1, 0.3), false, 1.0)
+		_b.rect(Rect2(sr.position, Vector2(sr.size.x * fill, sr.size.y)), Warden.PHASE_COLOR[i])
+		_b.rect_outline(sr, Color(1, 1, 1, 0.3), 1.0)
 	var tip := "shield up: hold both lit switches" if wd.state == Warden.S.SHIELDED else "STUNNED - ram it!  %ds" % ceili(wd.stun_t)
 	if wd.state == Warden.S.DYING:
 		tip = ""
@@ -347,7 +363,7 @@ func _draw_warden_bar(sz: Vector2) -> void:
 
 func _draw_end(sz: Vector2) -> void:
 	var a := clampf(game.end_t / 1.2, 0.0, 1.0)
-	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.02, 0.02, 0.05, 0.72 * a))
+	_b.rect(Rect2(Vector2.ZERO, sz), Color(0.02, 0.02, 0.05, 0.72 * a))
 	var w := minf(sz.x - 40.0, 460.0)
 	var r := Rect2(sz.x * 0.5 - w * 0.5, sz.y * 0.5 - 190, w, 380)
 	_panel(r, 0.9 * a, Color(1, 0.84, 0.4, a))
@@ -409,7 +425,7 @@ func _edge_marker(sz: Vector2, world_pos: Vector2, col: Color, txt: String, blin
 	if blink and fmod(game.elapsed, 0.5) < 0.25:
 		c = col.lightened(0.5)
 	var perp := dir.orthogonal()
-	draw_colored_polygon(PackedVector2Array([pt + dir * 14.0, pt - dir * 6.0 + perp * 9.0,
+	_b.convex(PackedVector2Array([pt + dir * 14.0, pt - dir * 6.0 + perp * 9.0,
 		pt - dir * 6.0 - perp * 9.0]), c)
 	var tp := pt - dir * 22.0 + Vector2(-50, 5)
 	_text_c(Rect2(tp, Vector2(100, 0)), txt, 12, c)
@@ -433,7 +449,7 @@ func _draw_menu(sz: Vector2) -> void:
 		var lift := id.begins_with("lift:")
 		var afford := cost >= 0 and cost <= game.bank and lock == ""
 		if i == rig.menu_index:
-			draw_rect(Rect2(r.position.x + 8, y - 18, w - 16, 24), Color(1, 1, 1, 0.12))
+			_b.rect(Rect2(r.position.x + 8, y - 18, w - 16, 24), Color(1, 1, 1, 0.12))
 			_text(Vector2(r.position.x + 14, y), ">", 15, rig.body_color)
 		var col := Color.WHITE if afford or (service and cost > 0) else Color("8d99ae")
 		if lift:
@@ -460,38 +476,58 @@ func _panel(r: Rect2, alpha := 0.55, border := Color(1, 1, 1, 0.1)) -> void:
 	var pts := PackedVector2Array([Vector2(a.x + k, a.y), Vector2(b.x - k, a.y), Vector2(b.x, a.y + k),
 		Vector2(b.x, b.y - k), Vector2(b.x - k, b.y), Vector2(a.x + k, b.y), Vector2(a.x, b.y - k),
 		Vector2(a.x, a.y + k)])
-	draw_colored_polygon(pts, Color(0.04, 0.04, 0.07, alpha))
-	draw_rect(Rect2(a.x + k, a.y + 1, r.size.x - 2.0 * k, minf(14.0, r.size.y * 0.3)), Color(1, 1, 1, 0.035 * alpha))
-	pts.append(pts[0])
+	_b.convex(pts, Color(0.04, 0.04, 0.07, alpha))
+	_b.rect(Rect2(a.x + k, a.y + 1, r.size.x - 2.0 * k, minf(14.0, r.size.y * 0.3)), Color(1, 1, 1, 0.035 * alpha))
 	var edge := border
 	edge.a *= minf(alpha * 1.6, 1.0)
-	draw_polyline(pts, edge, 2.0 if border.a > 0.5 else 1.0)
-	draw_line(Vector2(a.x + k, a.y + 0.5), Vector2(b.x - k, a.y + 0.5), Color(1, 1, 1, 0.22 * alpha), 1.0)
+	_b.polyline(pts, edge, 2.0 if border.a > 0.5 else 1.0, true)
+	_b.line(Vector2(a.x + k, a.y + 0.5), Vector2(b.x - k, a.y + 0.5), Color(1, 1, 1, 0.22 * alpha), 1.0)
 
 
 func _bar(r: Rect2, ratio: float, col: Color, label: String, blink: bool) -> void:
-	draw_rect(r, Color(0, 0, 0, 0.6))
+	_b.rect(r, Color(0, 0, 0, 0.6))
 	var c := col
 	if blink and fmod(game.elapsed, 0.6) < 0.3:
 		c = col.lightened(0.4)
 	var fill := Rect2(r.position, Vector2(r.size.x * clampf(ratio, 0.0, 1.0), r.size.y))
-	draw_rect(fill, c)
-	draw_rect(Rect2(fill.position, Vector2(fill.size.x, fill.size.y * 0.4)), c.lightened(0.25))
-	draw_rect(r, Color(1, 1, 1, 0.25), false, 1.0)
+	_b.rect(fill, c)
+	_b.rect(Rect2(fill.position, Vector2(fill.size.x, fill.size.y * 0.4)), c.lightened(0.25))
+	_b.rect_outline(r, Color(1, 1, 1, 0.25), 1.0)
 	if label != "":
 		_text(r.position + Vector2(6, r.size.y - 3), label, 12, Color.WHITE)
 
 
 func _text(pos: Vector2, s: String, fs: int, col: Color) -> void:
-	draw_string(font, pos + Vector2(1, 1), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, 0.8 * col.a))
-	draw_string(font, pos, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	_queue_text(pos, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 func _text_c(r: Rect2, s: String, fs: int, col: Color) -> void:
-	draw_string(font, r.position + Vector2(1, 1), s, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, Color(0, 0, 0, 0.8 * col.a))
-	draw_string(font, r.position, s, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, col)
+	_queue_text(r.position, s, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, col)
 
 
 func _center_text(y: float, s: String, fs: int, col: Color) -> void:
-	draw_string(font, Vector2(1, y + 1), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, fs, Color(0, 0, 0, 0.8 * col.a))
-	draw_string(font, Vector2(0, y), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, fs, col)
+	_queue_text(Vector2(0, y), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, fs, col)
+
+
+## Queues `s` with its drop shadow, to be drawn by the next _layer().
+func _queue_text(pos: Vector2, s: String, align: HorizontalAlignment, width: float, fs: int,
+		col: Color) -> void:
+	_text_pos.append_array([pos + Vector2(1, 1), pos])
+	_text_str.append_array([s, s])
+	_text_fmt.append_array([fs << 2 | align, fs << 2 | align])
+	_text_width.append_array([width, width])
+	_text_color.append_array([Color(0, 0, 0, 0.8 * col.a), col])
+
+
+## Paints the shapes, then the text, queued since the last layer.
+func _layer() -> void:
+	_b.flush(get_canvas_item())
+	for i in _text_pos.size():
+		var f := _text_fmt[i]
+		draw_string(font, _text_pos[i], _text_str[i], (f & 3) as HorizontalAlignment, _text_width[i],
+			f >> 2, _text_color[i])
+	_text_pos.clear()
+	_text_str.clear()
+	_text_fmt.clear()
+	_text_width.clear()
+	_text_color.clear()
