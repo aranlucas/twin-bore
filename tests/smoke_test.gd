@@ -11,6 +11,11 @@ var p2: Rig
 
 func _initialize() -> void:
 	game = load("res://main.tscn").instantiate()
+	# A fixed world keeps the run repeatable; `-- --seed=N` tries another one.
+	game.fixed_seed = 20261201
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--seed="):
+			game.fixed_seed = a.substr(7).to_int()
 	root.add_child(game)
 	_run()
 
@@ -36,6 +41,9 @@ func tap(action: String) -> void:
 ## Put a rig at a cell on a fresh flat strip of ground and let it settle.
 func place(r: Rig, cell: Vector2i) -> void:
 	for dx in range(-2, 3):
+		# No loose boulders overhead: clearing the strip would drop them on the rig.
+		if world.get_tile(cell + Vector2i(dx, -2)) == World.BOULDER:
+			world.set_tile(cell + Vector2i(dx, -2), World.STONE)
 		world.set_tile(cell + Vector2i(dx, 0), World.AIR)
 		world.set_tile(cell + Vector2i(dx, -1), World.AIR)
 		world.set_tile(cell + Vector2i(dx, 1), World.STONE)
@@ -45,7 +53,7 @@ func place(r: Rig, cell: Vector2i) -> void:
 
 
 func _run() -> void:
-	create_timer(60.0).timeout.connect(func() -> void:
+	create_timer(240.0).timeout.connect(func() -> void:
 		print("FAIL  test timed out")
 		quit(2))
 	await process_frame
@@ -120,25 +128,84 @@ func _run() -> void:
 	await frames(90)
 	Input.action_release("p2_assist")
 	await frames(2)
-	check(p2.position.distance_to(p1.position) > 200.0, "recall is locked before Sync 4")
-	game.add_xp(Game.SYNC_XP[4] - game.sync_xp)
-	check(game.sync_level == 4, "Sync XP levels up through the perk table")
+	check(p2.position.distance_to(p1.position) > 200.0, "recall is locked before its Sync level")
+	game.add_xp(Game.SYNC_XP[Game.PERK_RECALL] - game.sync_xp)
+	check(game.sync_level == Game.PERK_RECALL, "Sync XP levels up through the perk table")
 	p2.fuel = p2.max_fuel()
 	Input.action_press("p2_assist")
 	await frames(90)
 	Input.action_release("p2_assist")
 	await frames(2)
-	check(p2.position.distance_to(p1.position) < 40.0, "holding assist at Sync 4 recalls to partner")
+	check(p2.position.distance_to(p1.position) < 40.0, "holding assist with the Recall perk warps to the partner")
 
 	# --- perks ------------------------------------------------------------------
-	place(p1, Vector2i(30, 50))
-	place(p2, Vector2i(32, 50))
+	place(p1, Vector2i(30, 56))
+	place(p2, Vector2i(32, 56))
 	await frames(10)
 	p1.fuel = 90.0
 	p2.fuel = 20.0
 	await frames(60)
 	check(p2.fuel > 21.0 and p1.fuel < 89.0, "Fuel Link shares fuel while linked")
 	check(is_equal_approx(p1.drill_power(), p1.stat("drill") * 1.35), "Tandem Drills boosts drilling while linked")
+
+	# --- sync charge, tandem digging & Sync Burst --------------------------------------
+	game.sync_charge = 0.0
+	var xp0 := game.sync_xp
+	game.last_dig.clear()
+	game.note_dig(p1, false)
+	check(game.sync_xp == xp0 + 1 and game.sync_charge > 0.0, "drilling while linked earns Sync XP and charge")
+	var charge0 := game.sync_charge
+	game.note_dig(p2, false)
+	check(game.sync_xp == xp0 + 3 and is_equal_approx(game.sync_charge - charge0, Game.CHARGE_PER_TILE * 2.0),
+		"drilling right after your partner is a tandem dig worth double")
+	check(not game.burst_ready(), "Sync Burst needs a full charge")
+	game.sync_charge = Game.CHARGE_MAX
+	check(game.burst_ready(), "a full charge readies the Sync Burst")
+	Input.action_press("p1_assist")
+	await frames(40)
+	check(not game.bursting(), "one player holding assist doesn't fire the burst")
+	Input.action_release("p1_assist")
+	await frames(4)
+	Input.action_press("p1_assist")
+	Input.action_press("p2_assist")
+	await frames(40)
+	Input.action_release("p1_assist")
+	Input.action_release("p2_assist")
+	await frames(2)
+	check(game.bursting() and game.sync_charge == 0.0, "both players holding assist fire the Sync Burst")
+	check(is_equal_approx(p1.drill_power(), p1.stat("drill") * 1.35 * 2.0), "the burst doubles drill power")
+	var fuel_b := p1.fuel
+	p2.fuel = p1.fuel # level tanks, so Fuel Link doesn't move any
+	fuel_b = p1.fuel
+	await frames(30)
+	check(is_equal_approx(p1.fuel, fuel_b), "nothing burns fuel during the burst")
+	var hull_b := p1.hull
+	p1.damage(20.0, "Test")
+	check(is_equal_approx(hull_b - p1.hull, 10.0), "damage is halved during the burst")
+	game.burst_t = 0.01
+	await frames(5)
+	check(not game.bursting(), "the burst runs out")
+	place(p2, Vector2i(10, 56))
+	await frames(10)
+	game.sync_charge = 50.0
+	await frames(60)
+	check(game.sync_charge < 50.0, "the charge drains while the rigs are apart")
+
+	place(p1, Vector2i(20, 56))
+	place(p2, Vector2i(28, 56))
+	await frames(10)
+	check(not game.linked, "8 tiles apart is out of link range")
+	game.add_xp(Game.SYNC_XP[Game.PERK_GUARDIAN] - game.sync_xp)
+	await frames(5)
+	check(game.linked, "Long Tether stretches the link")
+	p1.hull = p1.max_hull()
+	p2.hull = p2.max_hull()
+	p2.damage(999.0, "Test crash")
+	check(p2.state == Rig.State.NORMAL and p2.hull > 0.0 and p1.hull < p1.max_hull(),
+		"Guardian Link saves a linked rig, at a cost to its partner")
+	place(p1, Vector2i(30, 56))
+	place(p2, Vector2i(32, 56))
+	await frames(10)
 
 	# --- downed & rescue ------------------------------------------------------------
 	p2.cargo.assign([World.BLUECAP])
@@ -228,6 +295,9 @@ func _run() -> void:
 	check(v["open"] and world.get_tile(Vector2i(int(v["x0"]) - 1, int(v["y0"]))) == World.AIR,
 		"both rigs on the switches open the vault")
 
+	var lift: Vector2i = v["lift"]
+	check(game.lifts.size() == 1 and world.get_tile(lift) == World.LIFT, "an opened vault becomes a lift station")
+
 	# The vault floor stays, so a rig can drive in from the side and drill the treasure.
 	var x0v: int = v["x0"]
 	var y0v: int = v["y0"]
@@ -245,13 +315,253 @@ func _run() -> void:
 	Input.action_release("p2_right")
 	check(not p2.cargo.is_empty(), "rig can drive into an opened vault and drill the treasure")
 
+	# --- lift stations & relics -----------------------------------------------------
+	world.set_tile(lift, World.LIFT) # the treasure check above paved over it
+	p1.position = world.cell_center(lift + Vector2i.UP)
+	p1.velocity = Vector2.ZERO
+	p1.cargo.assign([World.RUSTITE])
+	await frames(10)
+	check(p1.at_lift, "a rig on the pad is at the lift station")
+	await tap("p1_action")
+	await frames(30)
+	check(p1.at_depot and p1.cargo.is_empty(), "the lift carries the rig and its cargo up to the depot")
+	await tap("p1_action")
+	await tap("p1_up")
+	check(str(game.menu_items(p1)[p1.menu_index]["id"]) == "lift:0", "the depot menu lists the lift")
+	await tap("p1_action")
+	await frames(5)
+	check(world.cell_of(p1.position) == lift + Vector2i.UP and p1.state == Rig.State.NORMAL,
+		"the depot lift rides back down to the station")
+
+	var relic_cell := Vector2i(x0v + 1, y0v)
+	check(world.get_tile(relic_cell) == World.RELIC and not game.has_relic("lens"), "the vault holds a relic")
+	world.set_tile(relic_cell + Vector2i.UP, World.AIR)
+	p1.position = world.cell_center(relic_cell + Vector2i.UP)
+	p1.velocity = Vector2.ZERO
+	await frames(10)
+	Input.action_press("p1_down")
+	for i in 240:
+		await physics_frame
+		if world.get_tile(relic_cell) == World.AIR:
+			break
+	Input.action_release("p1_down")
+	await frames(5)
+	check(game.has_relic("lens"), "drilling the relic grants its boon to the team")
+	check(not world.lights_in(Rect2i(x0v - 2, y0v - 2, 8, 6), true, 32).is_empty(),
+		"the Prospector's Lens makes ore glint in the dark")
+
+	game.relics.append("gyro")
+	place(p1, Vector2i(30, 60))
+	p1.position.y -= 14.0 * World.TILE
+	world.set_tile(Vector2i(30, 44), World.STONE) # nothing loose above the drop shaft
+	for dy in range(1, 16):
+		world.set_tile(Vector2i(30, 60 - dy), World.AIR)
+	p1.hull = p1.max_hull()
+	await frames(90)
+	check(p1.on_floor and is_equal_approx(p1.hull, p1.max_hull()), "Gyro Dampers cancel hard-landing damage")
+
+	# --- falling boulders -------------------------------------------------------------
+	game.boulders.clear()
+	var bc := Vector2i(10, 140)
+	world.set_tile(bc, World.BOULDER)
+	world.set_tile(bc + Vector2i(0, 1), World.STONE)
+	world.set_tile(bc + Vector2i(0, 2), World.AIR)
+	world.set_tile(bc + Vector2i(0, 3), World.AIR)
+	world.set_tile(bc + Vector2i(0, 4), World.STONE)
+	game.boulders.clear()
+	world.set_tile(bc + Vector2i(0, 1), World.AIR)
+	await frames(10)
+	check(world.get_tile(bc) == World.BOULDER, "an undermined boulder wobbles before it drops")
+	await frames(110)
+	check(world.get_tile(bc) == World.AIR and world.get_tile(bc + Vector2i(0, 3)) == World.BOULDER,
+		"the boulder falls and comes to rest on the next solid ground")
+
+	place(p2, Vector2i(30, 150))
+	world.set_tile(Vector2i(30, 148), World.BOULDER)
+	game.boulders.clear()
+	p2.hull = p2.max_hull()
+	world.set_tile(Vector2i(30, 149), World.AIR)
+	await frames(90)
+	check(p2.hull < p2.max_hull(), "a falling boulder crushes the rig under it")
+	check(world.get_tile(Vector2i(30, 150)) == World.AIR and world.get_tile(Vector2i(30, 148)) == World.AIR,
+		"a boulder that lands on a rig shatters instead of entombing it")
+
+	# --- the awakening ----------------------------------------------------------------
 	check(world.get_tile(world.core_home) == World.CORE, "the core waits in the deepest vault")
+	place(p1, Vector2i(20, 300))
+	place(p2, Vector2i(40, 320))
+	p1.heat_shield = true
+	p1.hull = p1.max_hull()
+	p2.hull = p2.max_hull()
+	p1.fuel = p1.max_fuel()
+	p2.fuel = p2.max_fuel()
+	await frames(10)
+	check(not game.magma_active, "the magma sleeps until the Core is lifted")
+	p1.carrying_core = true
+	game.core_taken(p1)
+	var magma0 := game.magma_y
+	await frames(30)
+	check(game.magma_active and game.magma_y < magma0, "lifting the Core starts the magma rising")
+	game.magma_y = p2.position.y - 40.0
+	await frames(20)
+	check(p2.hull < p2.max_hull(), "magma burns a rig it catches")
+	world.set_tile(world.core_home, World.AIR)
+	p1.damage(9999.0, "Test")
+	p1.down_timer = 0.1
+	await frames(30)
+	check(not game.magma_active and world.get_tile(world.core_home) == World.CORE,
+		"losing the Core returns it to the vault and calls the magma off")
+	place(p2, Vector2i(30, 20))
+	p2.hull = p2.max_hull()
+	p2.fuel = p2.max_fuel()
+
 	p1.carrying_core = true
 	check(is_equal_approx(p1.thrust_mult(), p1.stat("thruster") * Rig.CORE_LIFT), "core is heavy when alone")
 	p1.position = Vector2(4 * World.TILE + 16, -40)
 	p1.velocity = Vector2.ZERO
 	await frames(60)
-	check(game.core_recovered and not p1.carrying_core, "delivering the core wins the game")
+	check(game.core_recovered and not p1.carrying_core, "delivering the Core banks its bounty")
+
+	# --- the Gate & the Hollow ---------------------------------------------------------
+	check(game.gate_open() and world.gate_pads.size() == 2, "the Core wakes the Gate")
+	p1.position = world.cell_center(world.gate_pads[0] + Vector2i.UP)
+	p1.velocity = Vector2.ZERO
+	await frames(60)
+	check(game.gate_charge == 0.0 and game.level == 0, "one rig on the pads doesn't open the Gate")
+	p2.position = world.cell_center(world.gate_pads[1] + Vector2i.UP)
+	p2.velocity = Vector2.ZERO
+	p2.state = Rig.State.NORMAL
+	for i in 400:
+		await physics_frame
+		if game.level == 1 and game.transition == 0.0:
+			break
+	check(game.level == 1 and world.level == 1 and world.h == World.LEVELS[1]["h"],
+		"both rigs on the Gate pads descend into the Hollow")
+	check(game.deepest_row >= 360 and game.lifts.is_empty() and not game.gate_open(),
+		"the Hollow starts fresh, below the Crust's depth")
+	check(int(game.contract["ore"]) == World.FROSTGLASS, "depot orders switch to the Hollow's ore")
+	await frames(60)
+	check(p1.on_floor and p2.on_floor and p1.fuel > p1.max_fuel() * 0.95, "rigs arrive patched up")
+
+	for key in p1.levels:
+		p1.levels[key] = 4
+	check(str(game.menu_items(p1)[2]["lock"]) != "", "Mk6 parts are locked on arrival")
+	game.deepest_row = Rig.TIER_DEPTH[5]
+	check(str(game.menu_items(p1)[2]["lock"]) == "" and int(game.menu_items(p1)[2]["cost"]) == Rig.TIER_COST[5],
+		"Mk6 parts unlock deeper in the Hollow")
+
+	place(p1, Vector2i(20, 40))
+	for dx in range(-2, 3):
+		world.set_tile(Vector2i(20 + dx, 41), World.ICE)
+	await frames(15)
+	Input.action_press("p1_right")
+	await frames(40)
+	Input.action_release("p1_right")
+	await frames(15)
+	check(p1.velocity.x > 30.0, "rigs slide on ice")
+	place(p1, Vector2i(20, 44))
+	await frames(15)
+	Input.action_press("p1_right")
+	await frames(15) # short: stay on the placed strip
+	Input.action_release("p1_right")
+	await frames(15)
+	check(is_zero_approx(p1.velocity.x), "rigs stop dead on rock")
+
+	place(p1, Vector2i(20, 50))
+	for dx in range(-2, 3):
+		world.set_tile(Vector2i(20 + dx, 51), World.CRUMBLE)
+		world.set_tile(Vector2i(20 + dx, 52), World.AIR)
+		world.set_tile(Vector2i(20 + dx, 53), World.STONE)
+	await frames(60)
+	check(world.get_tile(Vector2i(20, 51)) == World.AIR and world.get_tile(Vector2i(22, 51)) == World.AIR,
+		"crumbling rock gives way under a rig, and the collapse spreads")
+
+	# --- the Warden ----------------------------------------------------------------------
+	var wd := game.warden
+	var arena_gate: Dictionary = world.vaults[world.vaults.size() - 1]
+	check(wd != null and wd.state == Warden.S.DORMANT and arena_gate["kind"] == "arena",
+		"the Warden sleeps in its hall at the bottom of the Hollow")
+	var gsw: Array = arena_gate["switches"]
+	p1.position = world.cell_center(gsw[0] + Vector2i.UP)
+	p2.position = world.cell_center(gsw[1] + Vector2i.UP)
+	p1.velocity = Vector2.ZERO
+	p2.velocity = Vector2.ZERO
+	await frames(20)
+	check(arena_gate["open"] and game.lifts.size() == 1, "both rigs open the Warden's gate, with a lift station")
+
+	var floor_row: int = world.arena["floor"]
+	var fsw: Array = world.arena["switches"]
+	for r in [p1, p2]:
+		r.hull = r.max_hull()
+		r.fuel = r.max_fuel()
+		r.state = Rig.State.NORMAL
+		r.velocity = Vector2.ZERO
+	p1.position = world.cell_center(Vector2i(16, floor_row - 1))
+	p2.position = world.cell_center(Vector2i(31, floor_row - 1))
+	await frames(10)
+	check(wd.state == Warden.S.SHIELDED and wd.active.size() == 2, "entering the hall wakes the Warden")
+
+	wd.attack_t = 99.0
+	wd.beams.clear()
+	wd.beams.append({"x": p1.position.x, "t": 0.05, "fire": 0.35, "hit": {}})
+	await frames(20)
+	check(p1.hull < p1.max_hull(), "a Warden beam hurts a rig in its column")
+	p2.hull = p2.max_hull()
+	wd.waves.append({"x": p2.position.x - 60.0, "dir": 1.0, "hit": {}})
+	await frames(20)
+	check(p2.hull < p2.max_hull(), "a shockwave hurts a rig on the floor")
+
+	var hp0 := wd.hp
+	p1.charges = 3
+	p1.position = Vector2(wd.position.x, world.cell_center(Vector2i(0, floor_row - 1)).y)
+	await frames(5)
+	wd.attack_t = 99.0
+	await tap("p1_action")
+	check(is_equal_approx(wd.hp, hp0), "the shield shrugs off a blast charge")
+
+	p1.position = world.cell_center(wd.active[0] + Vector2i.UP)
+	p2.position = world.cell_center(wd.active[1] + Vector2i.UP)
+	p1.velocity = Vector2.ZERO
+	p2.velocity = Vector2.ZERO
+	p1.hull = p1.max_hull()
+	p2.hull = p2.max_hull()
+	await frames(40)
+	check(wd.state == Warden.S.STUNNED, "both rigs on the lit switches drop the shield")
+
+	await frames(40) # let it sink to the floor
+	hp0 = wd.hp
+	p1.position = Vector2(wd.position.x - 40.0, world.cell_center(Vector2i(0, floor_row - 1)).y)
+	p1.velocity = Vector2.ZERO
+	await frames(30)
+	check(wd.hp < hp0, "ramming the stunned Warden grinds its health down")
+	hp0 = wd.hp
+	await tap("p1_action")
+	check(wd.hp <= hp0 - Warden.BLAST_DAMAGE, "a blast charge hits the stunned Warden hard")
+
+	wd.hp = 1.0
+	await frames(20)
+	check(wd.phase == 1 and wd.state == Warden.S.SHIELDED and is_equal_approx(wd.hp, Warden.PHASE_HP),
+		"breaking a shield starts the next phase")
+
+	wd.phase = Warden.PHASES - 1
+	wd.state = Warden.S.STUNNED
+	wd.stun_t = 5.0
+	wd.hp = 1.0
+	p1.position = Vector2(wd.position.x - 40.0, wd.position.y)
+	var bank1 := game.bank
+	for i in 400:
+		await physics_frame
+		p1.position = Vector2(wd.position.x - 40.0, wd.position.y)
+		p1.velocity = Vector2.ZERO
+		if game.warden_beaten:
+			break
+	check(wd.state == Warden.S.DEAD and game.warden_beaten, "the third shield breaks the Warden for good")
+	check(game.show_end and game.bank == bank1 + Game.WARDEN_BOUNTY, "beating the Warden pays out and shows the end screen")
+	check(game.frozen(), "rigs hold still while the end screen is up")
+	await frames(170)
+	await tap("p1_action")
+	await frames(5)
+	check(not game.show_end and not game.frozen(), "the action key dismisses the end screen to keep digging")
 
 	print("DONE  failures=%d" % failures)
 	quit(1 if failures > 0 else 0)
