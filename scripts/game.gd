@@ -22,6 +22,9 @@ const ZOOM_MIN := 1.0
 const ZOOM_MAX := 2.5
 const FUEL_SHARE_RATE := 4.0
 const PAYDAY_BONUS := 0.2
+const ANCHOR_STEP_M := 100  # ore sells for more per this much depth the partner is holding at
+const ANCHOR_PER_STEP := 0.1
+const ANCHOR_MAX := 1.0
 const WARDEN_BOUNTY := 50000
 const BOULDER_DELAY := 0.55  # seconds an undermined boulder wobbles before it drops
 const BOULDER_DAMAGE := 25.0
@@ -136,6 +139,7 @@ var sync_charge := 0.0
 var burst_t := 0.0
 var guardian_cd := 0.0
 var tandem_streak := 0
+var anchor_hint_shown := false
 ## rig label → game time of its last finished tile
 var last_dig: Dictionary[String, float] = {}
 var deepest_row := 0
@@ -802,6 +806,19 @@ func new_contract() -> void:
 	contract = Contract.new(pick, need, reward)
 
 
+## The share added to `seller`'s ore sales because their partner is holding deep: the
+## payoff for splitting up. Depth counts from the surface of the current level, so two rigs
+## standing together never earn it.
+func anchor_bonus(seller: Rig) -> float:
+	var p := partner(seller)
+	if p.state == Rig.State.DOWNED:
+		return 0.0
+	var held_m := int(maxf(0.0, p.position.y / World.TILE) * World.METERS_PER_TILE)
+	@warning_ignore("integer_division")
+	var steps := held_m / ANCHOR_STEP_M
+	return minf(steps * ANCHOR_PER_STEP, ANCHOR_MAX)
+
+
 func sell_cargo(r: Rig) -> void:
 	var total := 0
 	for t in r.cargo:
@@ -813,13 +830,39 @@ func sell_cargo(r: Rig) -> void:
 	var bonus := 0
 	if perk_active(PERK_PAYDAY):
 		bonus = int(total * PAYDAY_BONUS)
-	total += bonus
+	# Only ore hauled up by hand earns the anchor bonus: a lift ride risks nothing.
+	var by_lift := r.lift_freight
+	r.lift_freight = false
+	var anchor := anchor_bonus(r) if n > 0 and not by_lift else 0.0
+	var anchor_pct := roundi(anchor * 100.0)
+	total += bonus + int(total * anchor)
 	if n > 0:
 		bank += total
 		stats.income += total
 		r.earned += total
 		fx.text(r.position + Vector2(0, -34), "+$" + fmt(total), Color("ffd166"))
-		r.say("Sold %d ore for $%s%s" % [n, fmt(total), " (Twin Payday!)" if bonus > 0 else ""])
+		var note := ""
+		if anchor_pct > 0:
+			note = " (Anchor +%d%%!)" % anchor_pct
+		elif bonus > 0:
+			note = " (Twin Payday!)"
+		elif by_lift and anchor_bonus(r) > 0.0:
+			note = " (no anchor bonus by lift)"
+		r.say("Sold %d ore for $%s%s" % [n, fmt(total), note])
+		if anchor_pct > 0:
+			partner(r).say("%s sold on your anchor: +%d%%" % [r.label, anchor_pct], 2.5)
+		# Teach it once, at the first sale after the team has been deep enough to use it.
+		var been_deep := deepest_row * World.METERS_PER_TILE >= ANCHOR_STEP_M
+		if been_deep and not anchor_hint_shown and not r.carrying_core:
+			anchor_hint_shown = true
+			show_card(
+				"ANCHOR BONUS",
+				(
+					"Haul ore up by hand while your partner holds deep: +%d%% per %d m they're at."
+					% [roundi(ANCHOR_PER_STEP * 100.0), ANCHOR_STEP_M]
+				),
+				6.0
+			)
 	if contract.have >= contract.need:
 		var reward := contract.reward
 		bank += reward
@@ -1004,6 +1047,7 @@ func ride_lift_up(r: Rig) -> void:
 		r.say("The Core is too unstable for the lift. Haul it up by hand!", 2.5)
 		return
 	fx.burst(r.position, Color("80ed99"), 20, 180.0)
+	r.lift_freight = not r.cargo.is_empty()
 	r.teleport(r.tow_pos)
 	r.velocity = Vector2.ZERO
 	r.say("Lift: up to the depot", 2.0)

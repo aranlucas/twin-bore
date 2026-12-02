@@ -58,6 +58,21 @@ func place(r: Rig, cell: Vector2i) -> void:
 	r.state = Rig.State.NORMAL
 
 
+## P1 sells one Glimmer ($260) on the pad while P2 holds at `row`; returns what the bank gained.
+func _anchored_sale(row: int, downed := false) -> int:
+	place(p2, Vector2i(30, row))
+	await frames(5)
+	if downed:
+		p2.state = Rig.State.DOWNED
+		p2.down_timer = 20.0
+	var before := game.bank
+	p1.cargo.assign([World.GLIMMER])
+	await frames(5)
+	if downed:
+		p2.state = Rig.State.NORMAL
+	return game.bank - before
+
+
 func _run() -> void:
 	create_timer(240.0).timeout.connect(
 		func() -> void:
@@ -295,6 +310,18 @@ func _run() -> void:
 		"downed rig is towed onto the depot pad when nobody comes, cargo lost"
 	)
 
+	var bank_before_tows := game.bank
+	game.bank = 20000
+	p2.tow()
+	check(game.bank == 18000, "tow fee is 10% of a large bank")
+	game.bank = 500
+	p2.tow()
+	check(game.bank == 380, "tow fee is at least $120")
+	game.bank = 50
+	p2.tow()
+	check(game.bank == 0, "tow fee never exceeds the bank")
+	game.bank = bank_before_tows
+
 	# --- hazards ------------------------------------------------------------------
 	place(p2, Vector2i(20, 120))
 	world.set_tile(Vector2i(20, 121), World.GAS)
@@ -333,6 +360,41 @@ func _run() -> void:
 	check(game.bank == bank0 + 300 + 500, "ore sells and the filled order pays its reward")
 	check(game.contract.have == 0 and game.contracts_done == 1, "a new order is posted")
 	check(p1.earned == 800, "earnings are tracked per player")
+
+	# --- anchor bonus: ore sells for more while the partner holds deep ---------------
+	game.contract = Game.Contract.new(World.RUSTITE, 2, 500)
+	check(await _anchored_sale(24) == 260, "no anchor bonus when the partner is shallow")
+	var earned0 := p1.earned
+	check(await _anchored_sale(100) == 364, "partner holding at 400 m adds +40%")
+	check(
+		game.anchor_hint_shown and game.huds[0]._anchor_line() == "anchor +40%",
+		"the seller's screen shows the anchor bonus once the rigs split up"
+	)
+	check(
+		game.huds[1]._anchor_line() == "P1 gets +40%",
+		"the anchor's screen shows what it is holding open"
+	)
+	check(p1.earned == earned0 + 364, "the anchor bonus counts toward the seller's earnings")
+	place(p2, Vector2i(30, 99))
+	await frames(5)
+	check(is_equal_approx(game.anchor_bonus(p1), 0.3), "anchor bonus counts full 100 m steps")
+	check(await _anchored_sale(300) == 520, "anchor bonus is capped at +100%")
+	check(await _anchored_sale(100, true) == 260, "a downed partner is no anchor")
+	place(p2, Vector2i(30, 100))
+	await frames(5)
+	var bank_lift := game.bank
+	p1.cargo.assign([World.GLIMMER])
+	game.ride_lift_up(p1)
+	await frames(40)  # the lift sets the rig down just above the pad
+	check(game.bank == bank_lift + 260, "ore that rode a lift up sells without the anchor bonus")
+	check(await _anchored_sale(100) == 364, "the next load hauled by hand earns it again")
+	p1.cargo.clear()
+	var bank_idle := game.bank
+	await frames(5)
+	check(game.bank == bank_idle, "an empty hold sells nothing, anchored or not")
+	place(p2, Vector2i(30, 20))
+	p2.hull = p2.max_hull()
+	p2.fuel = p2.max_fuel()
 
 	game.bank = 50000
 	game.deepest_row = 0
@@ -563,6 +625,7 @@ func _run() -> void:
 	)
 	check(game.contract.ore == World.FROSTGLASS, "depot orders switch to the Hollow's ore")
 	await frames(60)
+	check(game.anchor_bonus(p1) == 0.0, "no anchor bonus on the Hollow's surface")
 	check(p1.on_floor and p2.on_floor and p1.fuel > p1.max_fuel() * 0.95, "rigs arrive patched up")
 
 	for key: String in p1.levels:
