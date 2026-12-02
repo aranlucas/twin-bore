@@ -113,6 +113,8 @@ Continuing puts both rigs back exactly where they were, with their fuel, hull, c
 
 All art is drawn in code, so the project has no image assets apart from the icon.
 
+Coding agents get Godot and game-design reference skills from `.claude/skills/` (third-party, pinned by `skills-lock.json`; see the README there).
+
 ## Tests
 
 ```sh
