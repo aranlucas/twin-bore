@@ -14,6 +14,9 @@ const MAX_CHARGES := 9
 const SHIELD_PRICE := 2500
 const SHIELD_DEPTH := 200 # rows
 const LINK_RANGE := 6.0 * World.TILE
+const ZOOM_DEFAULT := 1.75
+const ZOOM_MIN := 1.0
+const ZOOM_MAX := 2.5
 const FUEL_SHARE_RATE := 4.0
 const PAYDAY_BONUS := 0.2
 
@@ -45,6 +48,7 @@ var bank := START_BANK
 var won := false
 var core_recovered := false
 var elapsed := 0.0
+var zoom := ZOOM_DEFAULT
 var linked := false
 var sync_xp := 0
 var sync_level := 0
@@ -126,6 +130,7 @@ func _ready() -> void:
 		var cam := Camera2D.new()
 		cam.position_smoothing_enabled = true
 		cam.position_smoothing_speed = 7.0
+		cam.zoom = Vector2(zoom, zoom)
 		cam.limit_left = -3 * World.TILE
 		cam.limit_right = (World.W + 3) * World.TILE
 		cam.limit_top = (World.SKY_LIMIT - 4) * World.TILE
@@ -167,6 +172,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_ESCAPE:
 			get_tree().quit()
+		elif event.physical_keycode == KEY_EQUAL or event.physical_keycode == KEY_KP_ADD:
+			set_zoom(zoom + 0.25)
+		elif event.physical_keycode == KEY_MINUS or event.physical_keycode == KEY_KP_SUBTRACT:
+			set_zoom(zoom - 0.25)
+
+
+func set_zoom(z: float) -> void:
+	zoom = clampf(z, ZOOM_MIN, ZOOM_MAX)
+	for cam in cams:
+		cam.zoom = Vector2(zoom, zoom)
 
 
 func partner(r: Rig) -> Rig:

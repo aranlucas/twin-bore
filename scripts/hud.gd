@@ -162,7 +162,7 @@ func _draw_locators(sz: Vector2) -> void:
 
 func _edge_marker(sz: Vector2, world_pos: Vector2, col: Color, txt: String, blink: bool) -> void:
 	var center := cam.get_screen_center_position()
-	var sp := world_pos - center + sz * 0.5
+	var sp := (world_pos - center) * cam.zoom + sz * 0.5
 	var inset := Rect2(Vector2(28, 170), sz - Vector2(56, 210))
 	if Rect2(Vector2.ZERO, sz).grow(-8).has_point(sp):
 		return

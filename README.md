@@ -24,7 +24,7 @@ Drill down through a procedurally generated crust. Haul ore back up to the **DEP
 | Blast charge / shop | `F` or `Space` | `/`, `Enter` or numpad `0` |
 | Assist: pass cargo / ping (hold: recall) | `G` | `.` or numpad `1` |
 
-To drill sideways, drive into a wall. To drill down, hold down while standing still. Esc quits.
+To drill sideways, drive into a wall. To drill down, hold down while standing still. `-` and `=` zoom both cameras out and in. Esc quits.
 
 ## Playing together
 
