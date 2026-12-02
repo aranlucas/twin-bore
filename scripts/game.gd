@@ -1022,8 +1022,9 @@ static func fmt(n: int) -> String:
 
 # --- screenshot mode (godot --path . -- --shot=out.png [--scene=NAME]) --------------
 # Scenes: dig (default), sync, surface, magma, gate, arrival, hollow, boss, stun, end,
-# and upgrades / upgrades-fly: a close-up of both rigs, with every part at the levels
-# given by --tiers=A,B (default 0,5).
+# and upgrades / upgrades-fly / upgrades-shaft: a close-up of both rigs (in the open,
+# thrusting, or boxed into one tile with P2 drilling down), with every part at the
+# levels given by --tiers=A,B (default 0,5).
 
 func _shot_tick() -> void:
 	_frame += 1
@@ -1041,6 +1042,8 @@ func _shot_tick() -> void:
 			Input.action_release("p2_assist")
 		if _frame == 70:
 			p2.position = p1.position + Vector2(40, 0) # near, rescue ring filling
+	if _shot_scene == "upgrades-shaft" and _frame == 100:
+		Input.action_press("p2_down")
 	if _shot_scene == "upgrades-fly" and _frame == 96:
 		Input.action_press("p1_up")
 		Input.action_press("p2_up")
@@ -1167,6 +1170,9 @@ func _shot_stage(p1: Rig, p2: Rig) -> void:
 	p1.cargo.assign([World.RUSTITE, World.BLUECAP, World.BLUECAP])
 	if close_up:
 		for dx in range(-3, 4):
+			if _shot_scene == "upgrades-shaft":
+				world.set_tile(pocket + Vector2i(dx, 0), World.AIR if absi(dx) == 1 else World.STONE)
+				continue
 			for dy in [-2, -1]:
 				world.set_tile(pocket + Vector2i(dx, dy), World.AIR)
 		for i in 2:

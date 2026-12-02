@@ -653,23 +653,30 @@ func _draw() -> void:
 		if thr >= 3 and not downed and not thrusting:
 			draw_circle(Vector2(sx, 11.0), 1.3, flame[1])
 
-	# Fuel tank on the back: taller each level, wider at Mk3 and Mk5, with a sight
-	# glass from Mk3 and a reserve canister from Mk4.
+	# Fuel tank on the back: an upright cylinder with a domed cap in its level's
+	# colour. It gets taller each level, gains a second strap and a sight glass at
+	# Mk3, and a reserve canister slung underneath at Mk4.
 	var tank_lvl: int = levels["tank"]
-	var tank_h := 7.0 + 1.5 * tank_lvl
-	var tank_w := 4.0 + (1.0 if tank_lvl >= 2 else 0.0) + (1.0 if tank_lvl >= 4 else 0.0)
-	var tank_x := -12.0 - tank_w if f > 0.0 else 12.0
-	var tank_col := Color("6c757d") if not downed else Color("3a3d40")
+	var tank_h := 7.0 + 1.2 * tank_lvl
+	var tank_w := 4.0 + 0.5 * (tank_lvl >> 1)
+	var tank := _box(-12.0 - tank_w, -12.0, 4.0 - tank_h, tank_h)
+	var tank_col := Color("7d8590") if not downed else Color("3a3d40")
 	if tank_lvl >= 3:
-		var spare_h := tank_h * 0.6
-		var spare_x := tank_x - 3.0 if f > 0.0 else tank_x + tank_w
-		draw_rect(Rect2(spare_x, 4.0 - spare_h, 3, spare_h), tank_col.darkened(0.2))
-		draw_rect(Rect2(spare_x, 4.0 - spare_h, 3, 1.5), _tint("tank"))
-	draw_rect(Rect2(tank_x, 4.0 - tank_h, tank_w, tank_h), tank_col)
-	draw_rect(Rect2(tank_x, 4.0 - tank_h, tank_w, 2), _tint("tank"))
+		draw_rect(_box(-17, -12, 4.5, 3), tank_col.darkened(0.25))
+		draw_rect(_box(-17, -16, 4.5, 3), _tint("tank"))
+	draw_circle(Vector2(tank.get_center().x, tank.position.y + 0.5), tank_w * 0.5, _tint("tank"))
+	draw_rect(Rect2(tank.get_center().x - 1.0, tank.position.y - tank_w * 0.5 - 1.0, 2, 1.5), Color("343a40"))
+	draw_rect(tank, tank_col)
+	draw_rect(Rect2(tank.position, Vector2(tank_w, 1.5)), _tint("tank"))
+	draw_rect(Rect2(tank.position.x + 0.5, tank.position.y + 1.5, 1, tank_h - 1.5), tank_col.lightened(0.3))
+	draw_rect(Rect2(tank.end.x - 1.0, tank.position.y + 1.5, 1, tank_h - 1.5), tank_col.darkened(0.35))
+	var straps := 2 if tank_lvl >= 2 else 1
+	for i in straps:
+		var strap_y := tank.position.y + tank_h * (i + 1.0) / (straps + 1.0)
+		draw_rect(Rect2(tank.position.x - 0.5, strap_y, tank_w + 1.0, 1), Color("343a40"))
 	if tank_lvl >= 2 and not downed:
 		var sight := tank_h - 4.5
-		var gx := tank_x + tank_w * 0.5 - 0.75
+		var gx := tank.get_center().x - 0.75
 		draw_rect(Rect2(gx, 3.0 - sight, 1.5, sight), Color("212529"))
 		var full := sight * clampf(fuel / max_fuel(), 0.0, 1.0)
 		draw_rect(Rect2(gx, 3.0 - full, 1.5, full), Color("ffb703"))
