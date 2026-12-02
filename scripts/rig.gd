@@ -19,6 +19,8 @@ const DIG_BASE := 0.3
 const EPS := 0.01
 
 const DOWN_TIME := 20.0  # seconds a downed rig waits for rescue before the tow
+const TOW_FEE_MIN := 120
+const TOW_FEE_BANK_DIVISOR := 10  # a tow costs a tenth of the team bank, or the minimum
 const RESCUE_RANGE := 72.0
 const RESCUE_TIME := 1.0
 const HANDOFF_RANGE := 60.0
@@ -100,6 +102,7 @@ var cargo: Array[int] = []
 var charges := 2
 var heat_shield := false
 var carrying_core := false
+var lift_freight := false  ## this cargo rode a lift up, so it sells without the anchor bonus
 var earned := 0
 var at_depot := false
 var at_lift := false
@@ -632,7 +635,8 @@ func tow() -> void:
 	teleport(tow_pos)
 	velocity = Vector2.ZERO
 	state = State.NORMAL
-	var fee := mini(game.bank, 120)
+	@warning_ignore("integer_division")
+	var fee := mini(game.bank, maxi(TOW_FEE_MIN, game.bank / TOW_FEE_BANK_DIVISOR))
 	game.bank -= fee
 	game.stats.tows += 1
 	fuel = maxf(fuel, max_fuel() * 0.4)

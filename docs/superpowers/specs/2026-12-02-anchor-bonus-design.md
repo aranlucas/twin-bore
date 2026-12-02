@@ -64,18 +64,22 @@ If both hold, the ore total gains +10% per full 100 m of the partner's depth, ca
   place of `unlinked`. The upper rig reads `anchor +40%` (what its ore would sell for now);
   the lower rig reads `P1 gets +40%` (what it is holding open). Hidden at zero.
 - A one-time title card teaches it at the first ore sale after the team has been 100 m
-  deep: `ANCHOR BONUS` / `Split up to sell: +10% on ore for every 100 m your partner is
-  holding at.` It is skipped on the sale that delivers the Core, which has its own card.
+  deep: `ANCHOR BONUS` / `Haul ore up by hand while your partner holds deep: +10% per 100 m
+  they're at.` It is skipped on the sale that delivers the Core, which has its own card.
 
 **Tow fee.** The fee becomes the larger of $120 or 10% of the bank, never more than the
 bank holds: `mini(bank, maxi(120, bank / 10))`.
 
-## Known tuning question
+## Lifts (builder's call, not in the approved design)
 
-Lift stations are instant, so a runner near a station can sell on the anchor in seconds.
-The anchor still gives up shopping, refuelling and repairs for that trip, loses Burst
-charge and has no rescuer, but playtesting may show the bonus is too generous near a
-station. The three constants above are the dials.
+Lift stations are instant, so a runner could ride up from beside the anchor, sell on the
+bonus and ride back with nobody ever at risk. That would make splitting the dominant play,
+and no value of the three constants fixes it. So ore that rode a lift up sells without the
+anchor bonus: `Rig.lift_freight` is set by `Game.ride_lift_up` when the rig carries cargo
+and cleared when it sells. The sale message says `(no anchor bonus by lift)` when a bonus
+was on offer. Riding the lift back down afterwards is fine.
+
+The numbers themselves (step, rate, cap) are starting guesses that need playtesting.
 
 ## Tests (smoke test)
 
@@ -84,6 +88,7 @@ station. The three constants above are the dials.
 - Capped at +100% below 1,000 m.
 - No bonus when the deep partner is downed.
 - No bonus in the Hollow when the partner is on its surface.
+- Ore that rode a lift up sells without the bonus; the next hand-hauled load earns it.
 - Tow fee is 10% of a large bank and $120 for a small one.
 
 ## Left to the builder
