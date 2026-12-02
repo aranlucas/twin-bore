@@ -1,0 +1,33 @@
+# Changelog
+
+## 1.0.0 (2026-12-02)
+
+
+### Features
+
+* **economy:** anchor bonus for splitting up, and a tow fee that scales ([9465410](https://github.com/aranlucas/twin-bore/commit/946541017a85f1cff9e22d137ab536a1fa8cd3cc))
+* **economy:** pay an anchor bonus when the partner holds deep ([2d1383e](https://github.com/aranlucas/twin-bore/commit/2d1383e09d613017438a74da61731c4c677cb3da))
+* **game:** add Hollow progression and Warden finale ([279dd2f](https://github.com/aranlucas/twin-bore/commit/279dd2fec644240be8315f16e55708855f04ba6f))
+* **game:** add the Hollow, the Warden finale and a graphics pass ([c78b1b0](https://github.com/aranlucas/twin-bore/commit/c78b1b03255b144b511dce43e91dff54a1aec0c4))
+* **graphics:** add tunnel shadows, feathered headlamps and drifting dust ([3469258](https://github.com/aranlucas/twin-bore/commit/3469258b9b1d4ac099eb9443822da2a0e7c1d722))
+* **icon:** replace the blank launcher icon with twin drills ([e8459e4](https://github.com/aranlucas/twin-bore/commit/e8459e4d8ff3ae773a37e8272049440d3ea193b6))
+* **icon:** replace the blank launcher icon with twin drills ([3509db5](https://github.com/aranlucas/twin-bore/commit/3509db5a46bfcdf3a6124f26cb4b5d9ca467e3e0))
+* **render:** smooth motion on high-refresh screens with physics interpolation ([08979bc](https://github.com/aranlucas/twin-bore/commit/08979bcac3a2358533029424290b9945c3e3ccae))
+* **rig:** give the fuel tank a cylinder shape and keep it inside the tile ([4837845](https://github.com/aranlucas/twin-bore/commit/4837845a99e0046f7e10ce773b2ba7f849ac65ce))
+* **rig:** redraw the rig so every upgrade level changes it ([5bad8f4](https://github.com/aranlucas/twin-bore/commit/5bad8f4b68800a15119de6b3eda8b95d987d6799))
+* **rig:** redraw the rig so every upgrade level changes it ([90fdcc6](https://github.com/aranlucas/twin-bore/commit/90fdcc63eb2092b350d335b159d4ee9327c5d9ba))
+* save and continue a run ([#7](https://github.com/aranlucas/twin-bore/issues/7)) ([641a8f3](https://github.com/aranlucas/twin-bore/commit/641a8f320623650658d49494c84e231d820376ed))
+
+
+### Bug Fixes
+
+* **export:** embed the game icon in the Windows .exe ([03339f8](https://github.com/aranlucas/twin-bore/commit/03339f856b1872a82d55c7ca31c40cfb8ed98d73))
+* **export:** embed the game icon in the Windows .exe ([3bd254f](https://github.com/aranlucas/twin-bore/commit/3bd254fc9a064a5da26dadb7ce3c65aba46629a9))
+* **render:** redraw the awake Warden every frame under interpolation ([3e0f588](https://github.com/aranlucas/twin-bore/commit/3e0f5880db9ec8eca249899598f34fe65b6710f3))
+
+
+### Performance Improvements
+
+* batch 2D drawing (1.6–2.9× faster frames) and apply strict lints ([24168bf](https://github.com/aranlucas/twin-bore/commit/24168bf082617ea9b66e0ecff7a42e4879b80998))
+* **bench:** add frame-time benchmark scenarios ([0ff7b9d](https://github.com/aranlucas/twin-bore/commit/0ff7b9d54c7126bef1af0466a0f023cd566c6ba9))
+* **render:** batch 2D drawing to cut draw calls 6-11x ([b6a3010](https://github.com/aranlucas/twin-bore/commit/b6a301025ca14b46ec7c5c00550d0d2a55233465))
