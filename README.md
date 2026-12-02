@@ -76,7 +76,8 @@ To drill sideways, drive into a wall. To drill down, hold down while standing st
 
 ## Progression
 
-- **Depth unlocks the shop:** Mk2 parts are always for sale. Mk3 unlocks at 200 m, Mk4 at 600 m, Mk5 at 1,000 m and Mk6 at 1,560 m, which is 120 m into the Hollow (the team's deepest point counts, and the Hollow's depth carries on from the Crust's). Upgrades cover the drill, fuel tank, cargo bay, hull, thrusters and lamp, and each one shows on the rig.
+- **Depth unlocks the shop:** Mk2 parts are always for sale. Mk3 unlocks at 200 m, Mk4 at 600 m, Mk5 at 1,000 m and Mk6 at 1,560 m, which is 120 m into the Hollow (the team's deepest point counts, and the Hollow's depth carries on from the Crust's). Upgrades cover the drill, fuel tank, cargo bay, hull, thrusters and lamp.
+- **Every upgrade changes the rig:** each part wears the colour of its level (steel, bronze, gold, cyan, violet, white) and changes shape as it levels up. The drill grows longer with finer flutes, then gains cutter teeth and a glowing tip. The fuel tank gets taller, then gains a second strap, a sight glass and a reserve canister. The hopper behind the cab gets taller and shows the ore you're carrying. Hull plating adds a riveted belt, an armoured cab, a side panel, a track skirt and a glowing trim. The thruster nozzles flare wider and their flames burn from orange to yellow to blue. The lamp gains a roof spotlight and then a light bar, and its beam gets longer and whiter.
 - **Each layer adds a new hazard:**
   - **Boulders** can't be drilled. Use blast charges, but they also hurt your partner if they're close. Dig out the tile under a boulder and it wobbles, then **falls**: it crushes a rig below it, or lands and blocks the tunnel.
   - **Magma** burns your hull when you drill into it.
@@ -115,10 +116,10 @@ The test runs 98 checks in about a minute, driving both players through the real
 To look at a scene without playing to it, run windowed with a staged screenshot:
 
 ```sh
-godot --path . -- --shot=/tmp/out.png --scene=boss
+godot --path . --fixed-fps 60 -- --shot=/tmp/out.png --scene=boss
 ```
 
-Scenes are `dig`, `sync`, `surface`, `magma`, `gate`, `arrival`, `hollow`, `boss`, `stun` and `end`. To replay a particular world, pass `-- --seed=N` to the game or to the test.
+`--fixed-fps 60` advances the game by exactly one sixtieth of a second per frame, so the staging doesn't depend on how fast the window renders. Scenes are `dig`, `sync`, `surface`, `magma`, `gate`, `arrival`, `hollow`, `boss`, `stun` and `end`. `upgrades`, `upgrades-fly` and `upgrades-shaft` show both rigs close up (in the open, thrusting, or boxed into one tile) with every part at the levels given by `--tiers=A,B` (0 to 5, one per rig). To replay a particular world, pass `-- --seed=N` to the game or to the test.
 
 ## Performance
 
