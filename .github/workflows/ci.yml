@@ -48,7 +48,7 @@ jobs:
           version: ${{ env.GODOT_VERSION }}
 
       - name: Install gdtoolkit
-        run: pipx install "gdtoolkit==4.*"
+        run: pipx install "gdtoolkit==4.5.*"
 
       - name: Import project
         run: godot --headless --path . --import

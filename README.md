@@ -143,4 +143,4 @@ tools/lint.sh        # check
 tools/lint.sh --fix  # reformat with gdformat first
 ```
 
-Needs gdtoolkit 4 (`pip install "gdtoolkit==4.*"`). The script runs `gdformat --check` and `gdlint`, then parses every script with Godot's warnings turned into errors. project.godot turns on the strict typing warnings (untyped declarations, unsafe property and method access, unsafe casts and call arguments, missing `await`). Two stay off: `inferred_declaration`, because `:=` is the house style, and `return_value_discarded`, because it would force throwaway variables.
+Needs gdtoolkit 4.5 (`pip install "gdtoolkit==4.5.*"`). The script runs `gdformat --check` and `gdlint`, then parses every script with Godot's warnings turned into errors. project.godot turns on the strict typing warnings (untyped declarations, unsafe property and method access, unsafe casts and call arguments, missing `await`). Two stay off: `inferred_declaration`, because `:=` is the house style, and `return_value_discarded`, because it would force throwaway variables.
