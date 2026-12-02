@@ -2,6 +2,8 @@ extends SceneTree
 ## Headless gameplay test, driven through the real input actions:
 ##   godot --headless --path . --script res://tests/smoke_test.gd
 
+const SAVE_PATH := "user://smoke_test_save.dat"
+
 var failures := 0
 var game: Game
 var world: World
@@ -17,6 +19,9 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--seed="):
 			game.fixed_seed = a.substr(7).to_int()
+	# Never touch the player's own save.
+	SaveGame.erase(SAVE_PATH)
+	game.save_path = SAVE_PATH
 	root.add_child(game)
 	_run.call_deferred()
 
@@ -491,6 +496,25 @@ func _run() -> void:
 	var magma0 := game.magma_y
 	await frames(30)
 	check(game.magma_active and game.magma_y < magma0, "lifting the Core starts the magma rising")
+	world.set_tile(world.core_home, World.AIR)  # as if it was drilled out
+	check(SaveGame.write(SAVE_PATH, SaveGame.snapshot(game)), "the run saves to disk")
+	check(
+		p1.carrying_core and game.magma_active and world.get_tile(world.core_home) == World.AIR,
+		"saving mid-haul leaves the live Core and magma alone"
+	)
+	var mid_haul := SaveGame.read(SAVE_PATH)
+	var saved_grid: PackedByteArray = mid_haul.get("grid", PackedByteArray())
+	var saved_rigs: Array = mid_haul.get("rigs", [])
+	var core_i := world.core_home.y * World.W + world.core_home.x
+	check(
+		(
+			saved_grid.size() > core_i
+			and saved_grid[core_i] == World.CORE
+			and saved_rigs.size() == 2
+			and saved_rigs.all(func(r: Dictionary) -> bool: return not r.has("carrying_core"))
+		),
+		"the save puts the Core back in its vault"
+	)
 	game.magma_y = p2.position.y - 40.0
 	await frames(20)
 	check(p2.hull < p2.max_hull(), "magma burns a rig it catches")
@@ -579,6 +603,88 @@ func _run() -> void:
 		"crumbling rock gives way under a rig, and the collapse spreads"
 	)
 
+	# --- saving ------------------------------------------------------------------------
+	var bad := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	bad.store_buffer(PackedByteArray([1, 2, 3]))
+	bad.close()
+	check(SaveGame.read(SAVE_PATH).is_empty(), "a corrupt save reads as no save")
+
+	game.bank = 31337
+	p1.levels["drill"] = 3
+	p1.cargo.assign([World.FROSTGLASS])
+	var dug := Vector2i(30, 70)
+	world.set_tile(dug + Vector2i.UP, World.STONE)
+	world.set_tile(dug, World.AIR)
+	game._open_vault(world.vaults[0])
+	place(p2, Vector2i(14, 100))
+	var dig_cell := Vector2i(14, 101)
+	p2.state = Rig.State.DIGGING
+	p2.dig_cell = dig_cell
+	p2.dig_from = p2.position
+	p2.dig_t = 0.5
+	var dig_from := p2.position
+	p2.position = dig_from.lerp(world.cell_center(dig_cell), 0.5)
+	var fall_cell := Vector2i(34, 120)
+	world.set_tile(fall_cell + Vector2i(0, -1), World.STONE)
+	world.set_tile(fall_cell + Vector2i(0, 2), World.AIR)
+	world.set_tile(fall_cell + Vector2i(0, 1), World.AIR)
+	world.set_tile(fall_cell + Vector2i(0, 3), World.STONE)
+	world.set_tile(fall_cell, World.AIR)  # it has already dropped out of its cell
+	game.boulders.clear()
+	var fb := Game.Boulder.new(fall_cell, world.cell_center(fall_cell) + Vector2(0, 12), 0.0)
+	fb.falling = true
+	game.boulders.append(fb)
+	check(SaveGame.write(SAVE_PATH, SaveGame.snapshot(game)), "the Hollow saves to disk")
+
+	game.bank = 0
+	p1.levels["drill"] = 0
+	p1.cargo.clear()
+	world.set_tile(dug, World.STONE)
+	p2.position = Vector2(100, 100)
+	p2.state = Rig.State.NORMAL
+	game.boulders.clear()
+	game.lifts.clear()
+	SaveGame.restore(game, SaveGame.read(SAVE_PATH))
+	check(
+		(
+			game.bank == 31337
+			and p1.levels["drill"] == 3
+			and p1.cargo == [World.FROSTGLASS]
+			and world.get_tile(dug) == World.AIR
+		),
+		"loading restores bank, upgrades, cargo and dug tunnels"
+	)
+	check(
+		world.vaults[0].open and game.lifts.size() == 1,
+		"loading restores opened vaults and their lifts"
+	)
+	check(
+		p2.position == dig_from and p2.state == Rig.State.NORMAL,
+		"a rig saved mid-dig resumes just before that tile"
+	)
+	check(
+		world.get_tile(fall_cell) == World.BOULDER and game.boulders.size() == 1,
+		"a falling boulder is put back and re-armed"
+	)
+	check(
+		game.warden != null and game.warden.state == Warden.S.DORMANT,
+		"the Warden comes back asleep"
+	)
+
+	game.bank = 4242
+	check(game.save_now(), "the game saves itself")
+	game.bank = 0
+	check(game.offer_continue() and game.frozen(), "a save on disk offers Continue")
+	await tap("p1_action")
+	check(game.bank == 4242 and not game.frozen(), "Continue restores the run")
+	game.save_now()
+	game.offer_continue()
+	await tap("new_run")
+	check(
+		not FileAccess.file_exists(SAVE_PATH) and not game.frozen() and game.bank == 4242,
+		"New run deletes the save and leaves the game behind the prompt alone"
+	)
+
 	# --- the Warden ----------------------------------------------------------------------
 	var wd := game.warden
 	var arena_gate := world.vaults[world.vaults.size() - 1]
@@ -587,13 +693,14 @@ func _run() -> void:
 		"the Warden sleeps in its hall at the bottom of the Hollow"
 	)
 	var gsw := arena_gate.switches
+	var lifts0 := game.lifts.size()
 	p1.position = world.cell_center(gsw[0] + Vector2i.UP)
 	p2.position = world.cell_center(gsw[1] + Vector2i.UP)
 	p1.velocity = Vector2.ZERO
 	p2.velocity = Vector2.ZERO
 	await frames(20)
 	check(
-		arena_gate.open and game.lifts.size() == 1,
+		arena_gate.open and game.lifts.size() == lifts0 + 1,
 		"both rigs open the Warden's gate, with a lift station"
 	)
 
@@ -675,6 +782,10 @@ func _run() -> void:
 		game.show_end and game.bank == bank1 + Game.WARDEN_BOUNTY,
 		"beating the Warden pays out and shows the end screen"
 	)
+	check(
+		not FileAccess.file_exists(SAVE_PATH) and not game.save_now(),
+		"beating the Warden clears the save for good"
+	)
 	check(game.frozen(), "rigs hold still while the end screen is up")
 	await frames(170)
 	await tap("p1_action")
@@ -684,5 +795,6 @@ func _run() -> void:
 		"the action key dismisses the end screen to keep digging"
 	)
 
+	SaveGame.erase(SAVE_PATH)
 	print("DONE  failures=%d" % failures)
 	quit(1 if failures > 0 else 0)

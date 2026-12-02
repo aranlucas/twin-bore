@@ -37,7 +37,7 @@ Releases are cut by [release-please](https://github.com/googleapis/release-pleas
 | Assist: pass cargo / ping (hold: recall) | `G` | `.` or numpad `1` |
 | Sync Burst | both players hold their assist key | |
 
-To drill sideways, drive into a wall. To drill down, hold down while standing still. `-` and `=` zoom both cameras out and in. Esc quits.
+To drill sideways, drive into a wall. To drill down, hold down while standing still. `-` and `=` zoom both cameras out and in. Esc saves and quits.
 
 ## Playing together
 
@@ -74,6 +74,12 @@ To drill sideways, drive into a wall. To drill down, hold down while standing st
 - **The Warden** sleeps in a hall at the bottom of the Hollow, behind a gate that opens like a vault. Two of the four floor switches light up; while both rigs stand on them the shield drops and the Warden falls stunned for 9 seconds. Drive into it to grind it down with your drills, and set blast charges next to it for big hits. Shielded, it fires beams down the columns you're standing in (move out of the red line) and, from the second shield on, slams out shockwaves along the floor (thrust over them). If nobody is left standing in the hall it powers down and repairs the shield it was on.
 - **Friendly rivalry:** the team panel tracks how much each player has earned and marks the leader with `*`.
 
+## Saving
+
+The run saves itself every 30 seconds, and again when you press Esc, close the window or switch away from it, so you can stop a long run and pick it up another day. Next time you launch, the game asks whether to continue: press either action key to carry on, or `N` to start a new run (which deletes the save). There is one save, shared by both players, and beating the Warden clears it.
+
+Continuing puts both rigs back exactly where they were, with their fuel, hull, cargo and upgrades, and the tunnels as you dug them. Anything in the middle of happening falls back to a safe state: a Core being hauled sinks back into its vault and the magma drains away, a rig halfway through a tile starts that tile again, a falling boulder is back on its perch, and the Warden is asleep on the shield you'd reached.
+
 ## Progression
 
 - **Depth unlocks the shop:** Mk2 parts are always for sale. Mk3 unlocks at 200 m, Mk4 at 600 m, Mk5 at 1,000 m and Mk6 at 1,560 m, which is 120 m into the Hollow (the team's deepest point counts, and the Hollow's depth carries on from the Crust's). Upgrades cover the drill, fuel tank, cargo bay, hull, thrusters and lamp.
@@ -100,6 +106,7 @@ To drill sideways, drive into a wall. To drill down, hold down while standing st
 | `scripts/warden.gd` | The final boss: shield switches, beams, shockwaves, stun and phases |
 | `scripts/overlay.gd` | Link tether, pings, switch beacons, lift pads, falling boulders, magma and coloured glow (drawn in the world, so both screens see them) |
 | `scripts/hud.gd` | Per-player gauges, lamp-lit darkness shader, team panel, depth map, partner and ping locators, shop UI, Warden health bar, title cards, end screen |
+| `scripts/save_game.gd` | Saving and continuing a run: the snapshot (with anything mid-flight settled), the save file, and putting a run back |
 | `scripts/gate.gd`, `scripts/fx.gd`, `scripts/depot.gd` | The Gate, particles and shock rings, depot building |
 | `scripts/tri_batch.gd` | Batches untextured shapes into one triangle list per `_draw()`, so each layer costs one draw call instead of one per circle, arc or polygon |
 
@@ -111,7 +118,7 @@ All art is drawn in code, so the project has no image assets apart from the icon
 godot --headless --path . --script res://tests/smoke_test.gd
 ```
 
-The test runs 98 checks in about a minute, driving both players through the real input actions. It covers drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow and Guardian Link, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, and the whole Warden fight through to the end screen.
+The test runs 113 checks in about a minute, driving both players through the real input actions. It covers drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow and Guardian Link, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, saving and continuing a run, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
 
 To look at a scene without playing to it, run windowed with a staged screenshot:
 

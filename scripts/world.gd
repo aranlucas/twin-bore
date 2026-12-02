@@ -642,6 +642,19 @@ func generate(seed_val: int, lvl := 0) -> void:
 		for p in gate_pads:
 			grid[p.x] = SWITCH
 
+	_refresh_all()
+
+
+## Rebuilds a saved level: the same terrain from its seed, then the tiles as
+## the players left them. Goes around set_tile, so nothing reacts to the change.
+func restore_grid(seed_val: int, lvl: int, saved: PackedByteArray) -> void:
+	generate(seed_val, lvl)
+	if saved.size() == grid.size():
+		grid = saved.duplicate()
+		_refresh_all()
+
+
+func _refresh_all() -> void:
 	tilemap.clear()
 	features.clear()
 	shadows.clear()

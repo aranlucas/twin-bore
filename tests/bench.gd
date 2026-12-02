@@ -33,6 +33,7 @@ func _initialize() -> void:
 	var scene: PackedScene = load("res://main.tscn")
 	game = scene.instantiate()
 	game.fixed_seed = 7
+	game.save_path = ""
 	root.add_child(game)
 	physics_frame.connect(func() -> void: _t_phys = Time.get_ticks_usec())
 	process_frame.connect(_on_process_frame)

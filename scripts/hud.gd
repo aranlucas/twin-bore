@@ -194,7 +194,7 @@ func _draw() -> void:
 		var a := clampf(rig.msg_t * 2.0, 0.0, 1.0)
 		_center_text(sz.y * 0.445, rig.msg, 17, Color(1, 1, 1, a))
 
-	if game.card_t > 0.0 and not game.show_end:
+	if game.card_t > 0.0 and not game.show_end and not game.awaiting_choice:
 		var a3 := clampf(game.card_t, 0.0, 1.0)
 		var card_y := sz.y * 0.335
 		_layer()
@@ -204,7 +204,12 @@ func _draw() -> void:
 		_center_text(card_y, game.card_title, 30, Color(1, 0.84, 0.4, a3))
 		_center_text(card_y + 28, game.card_sub, 13, Color(1, 1, 1, a3))
 
-	if game.elapsed < 12.0 and rig.state != Rig.State.MENU and rig.state != Rig.State.DOWNED:
+	if (
+		game.elapsed < 12.0
+		and not game.awaiting_choice
+		and rig.state != Rig.State.MENU
+		and rig.state != Rig.State.DOWNED
+	):
 		var a2 := clampf((12.0 - game.elapsed) / 2.0, 0.0, 1.0)
 		var y := sz.y * 0.64
 		_layer()
@@ -262,12 +267,33 @@ func _draw() -> void:
 	if game.show_end:
 		_layer()
 		_draw_end(sz)
+	if game.awaiting_choice:
+		_layer()
+		_draw_continue(sz)
 	var fade := game.fade()
 	if fade > 0.0:
 		_layer()
 		_b.rect(Rect2(Vector2.ZERO, sz), Color(0.03, 0.0, 0.06, fade))
 		_center_text(sz.y * 0.5, "DESCENDING...", 22, Color(0.88, 0.67, 1.0, fade))
 	_layer()
+
+
+## The launch prompt: carry on with the saved run, or start a new one.
+func _draw_continue(sz: Vector2) -> void:
+	var gold := Color(1, 0.84, 0.4)
+	var y := sz.y * 0.4
+	_b.rect(Rect2(Vector2.ZERO, sz), Color(0.02, 0.01, 0.04, 0.55))
+	_panel(Rect2(0, y - 40, sz.x, 116), 0.75)
+	_b.rect(Rect2(0, y - 40, sz.x, 2), Color(gold, 0.8))
+	_b.rect(Rect2(0, y + 74, sz.x, 2), Color(gold, 0.8))
+	_center_text(y, "CONTINUE YOUR RUN?", 28, gold)
+	_center_text(y + 28, game.continue_summary, 15, Color.WHITE)
+	_center_text(
+		y + 56,
+		"%s or %s: continue      N: new run" % [game.rigs[0].action_key, game.rigs[1].action_key],
+		13,
+		Color(1, 1, 1, 0.75)
+	)
 
 
 func _draw_gauges() -> void:
