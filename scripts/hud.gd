@@ -423,8 +423,12 @@ func _draw_sync(x: float) -> void:
 		1.0 if lv >= Game.SYNC_XP.size() - 1 else float(game.sync_xp - cur) / float(nxt - cur)
 	)
 	_text(Vector2(x, 70), "SYNC Lv%d" % lv, 15, Color("c77dff"))
-	var link_s := "LINKED" if game.linked else "unlinked"
-	_text(Vector2(x + 120, 70), link_s, 13, Color("80ed99") if game.linked else Color("8d99ae"))
+	var anchor_s := _anchor_line()
+	if anchor_s != "":
+		_text(Vector2(x + 120, 70), anchor_s, 13, Color("ffd166"))
+	else:
+		var link_s := "LINKED" if game.linked else "unlinked"
+		_text(Vector2(x + 120, 70), link_s, 13, Color("80ed99") if game.linked else Color("8d99ae"))
 	_bar(Rect2(x, 77, 202, 8), ratio, Color("c77dff"), "", false)
 	if lv < Game.PERKS.size() - 1:
 		_text(Vector2(x, 99), "Next: " + str(Game.PERKS[lv + 1]["name"]), 12, Color("adb5bd"))
@@ -467,6 +471,20 @@ func _draw_relic_sockets(x: float) -> void:
 		)
 		if has:
 			_b.line(c + Vector2(-4, -2), c + Vector2(0, -6), Color.WHITE, 1.5)
+
+
+## The anchor bonus as this player sees it once the rigs have split up, shown in place of
+## "unlinked": the upper rig reads what its ore would sell for, the lower rig what it is
+## holding open for its partner.
+func _anchor_line() -> String:
+	if game.linked:
+		return ""
+	var p := rig.partner()
+	if rig.position.y < p.position.y:
+		var mine := roundi(game.anchor_bonus(rig) * 100.0)
+		return "anchor +%d%%" % mine if mine > 0 else ""
+	var theirs := roundi(game.anchor_bonus(p) * 100.0)
+	return "%s gets +%d%%" % [p.label, theirs] if theirs > 0 else ""
 
 
 ## A strip down the left edge: the whole level at a glance.

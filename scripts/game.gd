@@ -30,6 +30,9 @@ const TANDEM_BOOST := 1.35  # drill power with the Tandem Drills perk
 const SLIPSTREAM_BURN := 0.6  # share of thrust fuel still burned with Slipstream
 const COIL_BOOST := 1.3  # drill power with the Overdrive Coil
 const LUCKY_CHANCE := 0.25  # odds that the Lucky Vein doubles an ore
+const ANCHOR_STEP_M := 100  # ore sells for more per this much depth the partner is holding at
+const ANCHOR_PER_STEP := 0.1
+const ANCHOR_MAX := 1.0
 const WARDEN_BOUNTY := 50000
 const BOULDER_DELAY := 0.55  # seconds an undermined boulder wobbles before it drops
 const BOULDER_DAMAGE := 25.0
@@ -190,6 +193,7 @@ var sync_charge := 0.0
 var burst_t := 0.0  # seconds of Sync Burst left
 var guardian_cd := 0.0
 var tandem_streak := 0  # tandem digs in a row
+var anchor_hint_shown := false
 ## rig label → game time of its last finished tile
 var last_dig: Dictionary[String, float] = {}
 var deepest_row := 0
@@ -914,6 +918,19 @@ func new_contract() -> void:
 	contract = Contract.new(pick, need, reward)
 
 
+## The share added to `seller`'s ore sales because their partner is holding deep: the
+## payoff for splitting up. Depth counts from the surface of the current level, so two rigs
+## standing together never earn it.
+func anchor_bonus(seller: Rig) -> float:
+	var p := partner(seller)
+	if p.state == Rig.State.DOWNED:
+		return 0.0
+	var held_m := int(maxf(0.0, p.position.y / World.TILE) * World.METERS_PER_TILE)
+	@warning_ignore("integer_division")
+	var steps := held_m / ANCHOR_STEP_M
+	return minf(steps * ANCHOR_PER_STEP, ANCHOR_MAX)
+
+
 ## A rig on the depot pad sells everything it carries: its ore goes into the
 ## bank and counts toward the order, and the Core, if it has it, comes home.
 func sell_cargo(r: Rig) -> void:
@@ -925,15 +942,53 @@ func sell_cargo(r: Rig) -> void:
 	var n := r.cargo.size()
 	r.cargo.clear()
 	var bonus := int(total * PAYDAY_BONUS) if perk_active(PERK_PAYDAY) else 0
-	total += bonus
+	# Only ore hauled up by hand earns the anchor bonus: a lift ride risks nothing.
+	var by_lift := r.lift_freight
+	r.lift_freight = false
+	var anchor := anchor_bonus(r) if n > 0 and not by_lift else 0.0
+	var anchor_pct := roundi(anchor * 100.0)
+	total += bonus + int(total * anchor)
 	if n > 0:
 		_pay(r, total)
 		fx.text(r.position + Vector2(0, -34), "+$" + fmt(total), Color("ffd166"))
-		r.say("Sold %d ore for $%s%s" % [n, fmt(total), " (Twin Payday!)" if bonus > 0 else ""])
+		var note := _sale_note(r, anchor_pct, bonus, by_lift)
+		r.say("Sold %d ore for $%s%s" % [n, fmt(total), note])
+		if anchor_pct > 0:
+			partner(r).say("%s sold on your anchor: +%d%%" % [r.label, anchor_pct], 2.5)
+		_teach_anchor_once(r)
 	if contract.have >= contract.need:
 		_fill_contract(r)
 	if r.carrying_core:
 		_deliver_core(r)
+
+
+## What a sale's message adds after the price: the anchor bonus, Twin Payday, or why a
+## lift load missed out on the anchor.
+func _sale_note(r: Rig, anchor_pct: int, payday_bonus: int, by_lift: bool) -> String:
+	if anchor_pct > 0:
+		return " (Anchor +%d%%!)" % anchor_pct
+	if payday_bonus > 0:
+		return " (Twin Payday!)"
+	if by_lift and anchor_bonus(r) > 0.0:
+		return " (no anchor bonus by lift)"
+	return ""
+
+
+## Explains the anchor bonus once, at the first sale after the team has been deep
+## enough to use it.
+func _teach_anchor_once(r: Rig) -> void:
+	var been_deep := deepest_row * World.METERS_PER_TILE >= ANCHOR_STEP_M
+	if not been_deep or anchor_hint_shown or r.carrying_core:
+		return
+	anchor_hint_shown = true
+	show_card(
+		"ANCHOR BONUS",
+		(
+			"Haul ore up by hand while your partner holds deep: +%d%% per %d m they're at."
+			% [roundi(ANCHOR_PER_STEP * 100.0), ANCHOR_STEP_M]
+		),
+		6.0
+	)
 
 
 ## Banks money that `r` earned, and counts it toward that player's own tally.
@@ -1122,6 +1177,7 @@ func ride_lift_up(r: Rig) -> void:
 		r.say("The Core is too unstable for the lift. Haul it up by hand!", 2.5)
 		return
 	fx.burst(r.position, Color("80ed99"), 20, 180.0)
+	r.lift_freight = not r.cargo.is_empty()
 	r.teleport(r.tow_pos)
 	r.velocity = Vector2.ZERO
 	r.say("Lift: up to the depot", 2.0)

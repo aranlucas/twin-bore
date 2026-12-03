@@ -55,7 +55,7 @@ To drill sideways, drive into a wall. To drill down, hold down while standing st
   | 8 | Guardian Link | A linked rig about to lose its last hull is saved at 30%, and its partner pays 15% of theirs (90 s cooldown) |
 
 - **Sync Burst:** the Burst bar in the team panel fills as you drill while linked, fastest with tandem digs, and drains while you're apart. When it's full, both players hold their assist keys together for 8 seconds of overdrive: double drill speed, no fuel use and half damage. It's built for the Warden's stun window and the magma chase.
-- **Downed, not dead:** a rig that runs out of fuel or hull goes down for 20 seconds. If the partner drives up next to it, they revive it after a second and donate some fuel. The cargo is saved. If nobody comes, or the downed player calls the tow with their action key, the rig is towed onto the depot pad for a fee and loses its cargo.
+- **Downed, not dead:** a rig that runs out of fuel or hull goes down for 20 seconds. If the partner drives up next to it, they revive it after a second and donate some fuel. The cargo is saved. If nobody comes, or the downed player calls the tow with their action key, the rig is towed onto the depot pad and loses its cargo. The tow costs a tenth of the team bank, and never less than $120.
 - **Assist key:** a tap next to your partner hands over your cargo, including the Core. Anywhere else, a tap sends a ping ("Ore here!", "Help!", "On a switch!") that shows on your partner's screen with an edge arrow. An edge arrow always points to your partner, too.
 - **Twin vaults:** sealed chambers full of ore lie at roughly 200 m, 500 m, 800 m and the very bottom of the Crust, with one more in the Hollow. Each has two glowing switches, one on either side, and opens only while both rigs stand on them at the same time. An opened vault gives you three things (the bottom vault of the Crust holds the Core in place of a relic):
   - its **treasure** ore;
@@ -72,6 +72,7 @@ To drill sideways, drive into a wall. To drill down, hold down while standing st
 - **The Ancient Core** sits in the bottom vault. It's too heavy to lift well alone, so a rig carrying it only gets full thrust while linked. Lifting it starts the **magma** rising from below. It speeds up as it climbs, burns any rig it reaches, and stops just under the surface. If the carrier gets towed, the Core sinks back into its vault and the magma drains away, so you can try again.
 - **The Gate** stands at the right-hand end of the Crust's surface. It's dead until the Core is home. Then both rigs stand on its pads for a moment to descend. There is no way back, so sell up first.
 - **The Warden** sleeps in a hall at the bottom of the Hollow, behind a gate that opens like a vault. Two of the four floor switches light up; while both rigs stand on them the shield drops and the Warden falls stunned for 9 seconds. Drive into it to grind it down with your drills, and set blast charges next to it for big hits. Shielded, it fires beams down the columns you're standing in (move out of the red line) and, from the second shield on, slams out shockwaves along the floor (thrust over them). If nobody is left standing in the hall it powers down and repairs the shield it was on.
+- **Anchor bonus:** splitting up pays, too. Ore you haul up by hand sells for +10% for every 100 m your partner is holding at when you sell, up to double at 1,000 m. Ore that rides a lift up sells at the normal price. Depth counts from the surface of the level you're in, and a downed partner is no anchor. The rig that stays below gives up the link's perks, Sync XP and Burst charge for the trip and has nobody close enough to revive it. Once you're apart, the team panel shows the bonus where it normally says `unlinked`.
 - **Friendly rivalry:** the team panel tracks how much each player has earned and marks the leader with `*`.
 
 ## Saving
@@ -113,13 +114,15 @@ Continuing puts both rigs back exactly where they were, with their fuel, hull, c
 
 All art is drawn in code, so the project has no image assets apart from the icon.
 
+Coding agents get Godot and game-design reference skills from `.claude/skills/` (third-party, pinned by `skills-lock.json`; see the README there).
+
 ## Tests
 
 ```sh
 godot --headless --path . --script res://tests/smoke_test.gd
 ```
 
-The test runs 117 checks in about a minute, driving both players through the real input actions. It covers drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow and Guardian Link, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, saving and continuing a run, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
+The test runs 132 checks in about a minute, driving both players through the real input actions. It covers drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow, the tow fee and Guardian Link, the anchor bonus, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, saving and continuing a run, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
 
 To look at a scene without playing to it, run windowed with a staged screenshot:
 
