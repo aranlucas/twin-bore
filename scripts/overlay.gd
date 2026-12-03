@@ -71,15 +71,28 @@ func _draw_glow() -> void:
 		)
 
 
+# Everything goes into one batch in painting order; a helper that draws text
+# flushes the batch first so the text lands on top of what came before it.
 func _draw() -> void:
 	if game == null or game.rigs.size() < 2:
 		return
+	_draw_tether()
+	_draw_pings()
+	_draw_boulders()
+	_draw_lifts()
+	_draw_gate_pads()
+	_draw_motes()
+	_draw_magma()
+	_draw_vault_switches()
+	_batch.flush(get_canvas_item())
+
+
+## The link between the rigs as drawn this frame, or a faint dashed line to a
+## downed partner who is still close.
+func _draw_tether() -> void:
 	var a := game.rigs[0]
 	var b := game.rigs[1]
-	var font := ThemeDB.fallback_font
 	var bt := _batch
-
-	# Link tether, between the rigs as drawn this frame.
 	var pa := a.visual_position()
 	var pb := b.visual_position()
 	var dist := pa.distance_to(pb)
@@ -118,7 +131,10 @@ func _draw() -> void:
 				var p1 := pa.lerp(pb, float(i + 1) / n)
 				bt.line(p0, p1, Color(1, 0.35, 0.35, 0.5), 1.5)
 
-	# Pings.
+
+func _draw_pings() -> void:
+	var font := ThemeDB.fallback_font
+	var bt := _batch
 	for key: String in game.pings:
 		var pg := game.pings[key]
 		var pos := pg.pos
@@ -140,7 +156,10 @@ func _draw() -> void:
 			col.lightened(0.3)
 		)
 
-	# Undermined boulders: wobble on their perch, then drop.
+
+## Undermined boulders: they wobble on their perch, then drop.
+func _draw_boulders() -> void:
+	var bt := _batch
 	var frac := (
 		Engine.get_physics_interpolation_fraction()
 		if is_physics_interpolated_and_enabled()
@@ -157,7 +176,10 @@ func _draw() -> void:
 			bt.circle(bp + Vector2(-3, -4), 6.0, Color("b5ada5"))
 			bt.circle(bp + Vector2(4, 5), 5.0, Color("7d766f"))
 
-	# Lift pads.
+
+func _draw_lifts() -> void:
+	var font := ThemeDB.fallback_font
+	var bt := _batch
 	for lift in game.lifts:
 		var lc := game.world.cell_center(lift.cell)
 		for k in 3:
@@ -181,27 +203,27 @@ func _draw() -> void:
 			Color(0.5, 0.93, 0.6, 0.8)
 		)
 
-	# Gate pads.
-	if game.gate_open():
-		for p in game.world.gate_pads:
-			var pc := game.world.cell_center(p)
-			var on := game.switch_occupant(p) != null
-			var pcol := Color("80ed99") if on else Color("c77dff")
-			pcol.a = 0.55 + 0.3 * sin(t * 4.0)
-			bt.arc(pc, 14.0 + sin(t * 4.0) * 2.0, 0, TAU, 24, pcol, 2.5)
-			bt.rect(Rect2(pc.x - 12, pc.y - 16 - 60, 24, 60), Color(pcol.r, pcol.g, pcol.b, 0.12))
 
-	_draw_motes()
-	_draw_magma()
+func _draw_gate_pads() -> void:
+	if not game.gate_open():
+		return
+	var bt := _batch
+	for p in game.world.gate_pads:
+		var pc := game.world.cell_center(p)
+		var on := game.switch_occupant(p) != null
+		var pcol := Color("80ed99") if on else Color("c77dff")
+		pcol.a = 0.55 + 0.3 * sin(t * 4.0)
+		bt.arc(pc, 14.0 + sin(t * 4.0) * 2.0, 0, TAU, 24, pcol, 2.5)
+		bt.rect(Rect2(pc.x - 12, pc.y - 16 - 60, 24, 60), Color(pcol, 0.12))
 
-	# Vault switches glow through the rock.
+
+## Vault switches glow through the rock.
+func _draw_vault_switches() -> void:
+	var bt := _batch
 	for v in game.world.vaults:
 		if v.open:
 			continue
-		var occupied := 0
-		for sw in v.switches:
-			if game.switch_occupant(sw) != null:
-				occupied += 1
+		var occupied := game.switches_held(v.switches)
 		for sw in v.switches:
 			var c := game.world.cell_center(sw)
 			var on := game.switch_occupant(sw) != null
@@ -213,7 +235,6 @@ func _draw() -> void:
 				var line_c := Color("72efdd")
 				line_c.a = 0.35
 				bt.line(c, vc, line_c, 1.5)
-	bt.flush(get_canvas_item())
 
 
 ## The awakened magma: a glowing sea that climbs the shaft.

@@ -109,6 +109,7 @@ Continuing puts both rigs back exactly where they were, with their fuel, hull, c
 | `scripts/save_game.gd` | Saving and continuing a run: the snapshot (with anything mid-flight settled), the save file, and putting a run back |
 | `scripts/gate.gd`, `scripts/fx.gd`, `scripts/depot.gd` | The Gate, particles and shock rings, depot building |
 | `scripts/tri_batch.gd` | Batches untextured shapes into one triangle list per `_draw()`, so each layer costs one draw call instead of one per circle, arc or polygon |
+| `scripts/screenshot.gd` | Screenshot mode: stages a named scene and saves the window as a PNG (see Tests) |
 
 All art is drawn in code, so the project has no image assets apart from the icon.
 
@@ -118,7 +119,7 @@ All art is drawn in code, so the project has no image assets apart from the icon
 godot --headless --path . --script res://tests/smoke_test.gd
 ```
 
-The test runs 113 checks in about a minute, driving both players through the real input actions. It covers drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow and Guardian Link, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, saving and continuing a run, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
+The test runs 117 checks in about a minute, driving both players through the real input actions. It covers drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow and Guardian Link, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, saving and continuing a run, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
 
 To look at a scene without playing to it, run windowed with a staged screenshot:
 

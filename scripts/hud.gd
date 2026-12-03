@@ -34,8 +34,8 @@ var cam: Camera2D
 var font: Font
 var dark_rect: ColorRect
 var dark_mat: ShaderMaterial
-## Glowing tiles in view: [[world pos, radius px, strength, tile], ...]. Shared
-## with the Overlay, which paints their coloured glow.
+## Glowing tiles in view, rescanned a few times a second. Shared with the
+## Overlay, which paints their coloured glow.
 var tile_lights: Array[World.Light] = []
 var _scan_t := 0.0
 ## Shapes for the current layer go into one triangle batch and text is queued,
@@ -132,6 +132,8 @@ func _update_darkness() -> void:
 	)
 
 
+# Painted back to front. Shapes and text queue up until _layer() paints them, so
+# each panel that must cover what is already queued calls _layer() first.
 func _draw() -> void:
 	if rig == null:
 		return
@@ -141,7 +143,38 @@ func _draw() -> void:
 	_draw_gauges()
 	_draw_team(sz)
 	_draw_warden_bar(sz)
+	_draw_prompt(sz)
+	_draw_downed(sz)
+	if rig.msg_t > 0.0 and not game.show_end:
+		var a := clampf(rig.msg_t * 2.0, 0.0, 1.0)
+		_center_text(sz.y * 0.445, rig.msg, 17, Color(1, 1, 1, a))
+	_draw_card(sz)
+	_draw_intro(sz)
+	var help := (
+		"WASD move/dig   F blast/shop/lift   G pass/ping (hold: recall)"
+		if rig.prefix == "p1_"
+		else "Arrows move/dig   / blast/shop/lift   . pass/ping (hold: recall)"
+	)
+	_text(Vector2(14, sz.y - 14), help, 12, Color(1, 1, 1, 0.55))
+	_draw_alerts(sz)
 
+	if game.show_end:
+		_layer()
+		_draw_end(sz)
+	if game.awaiting_choice:
+		_layer()
+		_draw_continue(sz)
+	var fade := game.fade()
+	if fade > 0.0:
+		_layer()
+		_b.rect(Rect2(Vector2.ZERO, sz), Color(0.03, 0.0, 0.06, fade))
+		_center_text(sz.y * 0.5, "DESCENDING...", 22, Color(0.88, 0.67, 1.0, fade))
+	_layer()
+
+
+## The depot menu while it is open, else a line about what the action key does
+## here: the depot, the Gate or a lift station.
+func _draw_prompt(sz: Vector2) -> void:
 	if rig.state == Rig.State.MENU:
 		_layer()
 		_draw_menu(sz)
@@ -171,70 +204,70 @@ func _draw() -> void:
 			16,
 			Color("80ed99")
 		)
-	if rig.state == Rig.State.DOWNED:
-		_layer()
-		_panel(Rect2(sz.x * 0.5 - 190, sz.y * 0.62, 380, 64), 0.7)
-		_center_text(
-			sz.y * 0.62 + 26,
-			"DOWN: %s  %ds" % [rig.down_reason, ceili(rig.down_timer)],
-			18,
-			Color("ff6b6b")
-		)
-		_center_text(
-			sz.y * 0.62 + 50,
-			(
-				"%s can revive you. [%s] ping for help   [%s] call the tow"
-				% [rig.partner().label, rig.assist_key, rig.action_key]
-			),
-			12,
-			Color("e0e1dd")
-		)
 
-	if rig.msg_t > 0.0 and not game.show_end:
-		var a := clampf(rig.msg_t * 2.0, 0.0, 1.0)
-		_center_text(sz.y * 0.445, rig.msg, 17, Color(1, 1, 1, a))
 
-	if game.card_t > 0.0 and not game.show_end and not game.awaiting_choice:
-		var a3 := clampf(game.card_t, 0.0, 1.0)
-		var card_y := sz.y * 0.335
-		_layer()
-		_panel(Rect2(0, card_y - 34, sz.x, 78), a3 * 0.6)
-		_b.rect(Rect2(0, card_y - 34, sz.x, 2), Color(1, 0.84, 0.4, a3 * 0.8))
-		_b.rect(Rect2(0, card_y + 42, sz.x, 2), Color(1, 0.84, 0.4, a3 * 0.8))
-		_center_text(card_y, game.card_title, 30, Color(1, 0.84, 0.4, a3))
-		_center_text(card_y + 28, game.card_sub, 13, Color(1, 1, 1, a3))
-
-	if (
-		game.elapsed < 12.0
-		and not game.awaiting_choice
-		and rig.state != Rig.State.MENU
-		and rig.state != Rig.State.DOWNED
-	):
-		var a2 := clampf((12.0 - game.elapsed) / 2.0, 0.0, 1.0)
-		var y := sz.y * 0.64
-		_layer()
-		_panel(Rect2(sz.x * 0.5 - 230, y, 460, 108), a2 * 0.65)
-		_center_text(y + 30, "TWIN BORE", 24, Color(1, 0.84, 0.4, a2))
-		_center_text(
-			y + 56, "Dig, haul ore to the DEPOT, upgrade your rig.", 14, Color(1, 1, 1, a2)
-		)
-		_center_text(
-			y + 76,
-			"Stay close to LINK up: teamwork levels up your Sync perks.",
-			14,
-			Color(1, 1, 1, a2)
-		)
-		_center_text(
-			y + 96, "Open the twin vaults. Bring home the Ancient Core.", 14, Color(1, 1, 1, a2)
-		)
-
-	var help := (
-		"WASD move/dig   F blast/shop/lift   G pass/ping (hold: recall)"
-		if rig.prefix == "p1_"
-		else "Arrows move/dig   / blast/shop/lift   . pass/ping (hold: recall)"
+## What happened and what to do about it, for a rig that is down.
+func _draw_downed(sz: Vector2) -> void:
+	if rig.state != Rig.State.DOWNED:
+		return
+	_layer()
+	_panel(Rect2(sz.x * 0.5 - 190, sz.y * 0.62, 380, 64), 0.7)
+	_center_text(
+		sz.y * 0.62 + 26,
+		"DOWN: %s  %ds" % [rig.down_reason, ceili(rig.down_timer)],
+		18,
+		Color("ff6b6b")
 	)
-	_text(Vector2(14, sz.y - 14), help, 12, Color(1, 1, 1, 0.55))
+	_center_text(
+		sz.y * 0.62 + 50,
+		(
+			"%s can revive you. [%s] ping for help   [%s] call the tow"
+			% [rig.partner().label, rig.assist_key, rig.action_key]
+		),
+		12,
+		Color("e0e1dd")
+	)
 
+
+## A title card across the screen: a new level, a relic, the Warden.
+func _draw_card(sz: Vector2) -> void:
+	if game.card_t <= 0.0 or game.show_end or game.awaiting_choice:
+		return
+	var a := clampf(game.card_t, 0.0, 1.0)
+	var card_y := sz.y * 0.335
+	_layer()
+	_panel(Rect2(0, card_y - 34, sz.x, 78), a * 0.6)
+	_b.rect(Rect2(0, card_y - 34, sz.x, 2), Color(1, 0.84, 0.4, a * 0.8))
+	_b.rect(Rect2(0, card_y + 42, sz.x, 2), Color(1, 0.84, 0.4, a * 0.8))
+	_center_text(card_y, game.card_title, 30, Color(1, 0.84, 0.4, a))
+	_center_text(card_y + 28, game.card_sub, 13, Color(1, 1, 1, a))
+
+
+## How to play, over the first seconds of a run.
+func _draw_intro(sz: Vector2) -> void:
+	if (
+		game.elapsed >= 12.0
+		or game.awaiting_choice
+		or rig.state == Rig.State.MENU
+		or rig.state == Rig.State.DOWNED
+	):
+		return
+	var a := clampf((12.0 - game.elapsed) / 2.0, 0.0, 1.0)
+	var y := sz.y * 0.64
+	_layer()
+	_panel(Rect2(sz.x * 0.5 - 230, y, 460, 108), a * 0.65)
+	_center_text(y + 30, "TWIN BORE", 24, Color(1, 0.84, 0.4, a))
+	_center_text(y + 56, "Dig, haul ore to the DEPOT, upgrade your rig.", 14, Color(1, 1, 1, a))
+	_center_text(
+		y + 76, "Stay close to LINK up: teamwork levels up your Sync perks.", 14, Color(1, 1, 1, a)
+	)
+	_center_text(
+		y + 96, "Open the twin vaults. Bring home the Ancient Core.", 14, Color(1, 1, 1, a)
+	)
+
+
+## The Sync Burst countdown or call to fire it, and how close the magma is.
+func _draw_alerts(sz: Vector2) -> void:
 	if game.burst_ready() and rig.state == Rig.State.NORMAL:
 		_center_text(
 			sz.y * 0.72,
@@ -263,19 +296,6 @@ func _draw() -> void:
 			14,
 			Color("ffd166")
 		)
-
-	if game.show_end:
-		_layer()
-		_draw_end(sz)
-	if game.awaiting_choice:
-		_layer()
-		_draw_continue(sz)
-	var fade := game.fade()
-	if fade > 0.0:
-		_layer()
-		_b.rect(Rect2(Vector2.ZERO, sz), Color(0.03, 0.0, 0.06, fade))
-		_center_text(sz.y * 0.5, "DESCENDING...", 22, Color(0.88, 0.67, 1.0, fade))
-	_layer()
 
 
 ## The launch prompt: carry on with the saved run, or start a new one.
@@ -350,6 +370,8 @@ func _draw_gauges() -> void:
 		_text(Vector2(118, 140), "recall %ds" % ceili(rig.recall_cd), 12, Color("c77dff"))
 
 
+## The shared panel: bank, Sync level and charge, the depot order, what each
+## player has earned, and the relics found.
 func _draw_team(sz: Vector2) -> void:
 	var br := Rect2(sz.x - 236, 10, 226, 194)
 	_panel(br)
@@ -362,8 +384,38 @@ func _draw_team(sz: Vector2) -> void:
 		"",
 		false
 	)
+	_draw_sync(x)
+	# Depot order.
+	var order := game.contract
+	_text(
+		Vector2(x, 137),
+		"Order: %d/%d %s" % [order.have, order.need, World.NAMES[order.ore]],
+		13,
+		World.GEM_COLOR[order.ore]
+	)
+	_text(Vector2(x + 150, 137), "+$" + Game.fmt(order.reward), 13, Color("ffd166"))
+	# Friendly rivalry.
+	var a := game.rigs[0]
+	var b := game.rigs[1]
+	var lead := game.top_earner()
+	_text(
+		Vector2(x, 161),
+		"%s $%s" % [a.label + ("*" if lead == a else ""), Game.fmt(a.earned)],
+		12,
+		a.body_color.lightened(0.2)
+	)
+	_text(
+		Vector2(x + 104, 161),
+		"%s $%s" % [b.label + ("*" if lead == b else ""), Game.fmt(b.earned)],
+		12,
+		b.body_color.lightened(0.2)
+	)
+	_draw_relic_sockets(x)
 
-	# Sync level.
+
+## The Sync level with its XP bar and next perk, then the charge that fills
+## while the rigs work linked and is spent on a Sync Burst.
+func _draw_sync(x: float) -> void:
 	var lv := game.sync_level
 	var cur: int = Game.SYNC_XP[lv]
 	var nxt: int = Game.SYNC_XP[mini(lv + 1, Game.SYNC_XP.size() - 1)]
@@ -375,12 +427,10 @@ func _draw_team(sz: Vector2) -> void:
 	_text(Vector2(x + 120, 70), link_s, 13, Color("80ed99") if game.linked else Color("8d99ae"))
 	_bar(Rect2(x, 77, 202, 8), ratio, Color("c77dff"), "", false)
 	if lv < Game.PERKS.size() - 1:
-		_text(Vector2(x, 99), "Next: " + str(Game.PERKS[lv + 1][0]), 12, Color("adb5bd"))
+		_text(Vector2(x, 99), "Next: " + str(Game.PERKS[lv + 1]["name"]), 12, Color("adb5bd"))
 	else:
 		_text(Vector2(x, 99), "All perks unlocked", 12, Color("adb5bd"))
 
-	# Sync charge: fills while the rigs work linked, spent on a Sync Burst.
-	var y_off := 16.0
 	var cr := Rect2(x + 46, 105, 156, 8)
 	if lv < Game.PERK_BURST:
 		_text(Vector2(x, 113), "Burst", 12, Color(1, 1, 1, 0.3))
@@ -399,41 +449,16 @@ func _draw_team(sz: Vector2) -> void:
 			full
 		)
 
-	# Depot order.
-	var order := game.contract
-	_text(
-		Vector2(x, 121 + y_off),
-		"Order: %d/%d %s" % [order.have, order.need, World.NAMES[order.ore]],
-		13,
-		World.GEM_COLOR[order.ore]
-	)
-	_text(Vector2(x + 150, 121 + y_off), "+$" + Game.fmt(order.reward), 13, Color("ffd166"))
 
-	# Friendly rivalry.
-	var a := game.rigs[0]
-	var b := game.rigs[1]
-	var lead := "" if a.earned == b.earned else (a.label if a.earned > b.earned else b.label)
-	_text(
-		Vector2(x, 145 + y_off),
-		"%s $%s" % [a.label + ("*" if lead == a.label else ""), Game.fmt(a.earned)],
-		12,
-		a.body_color.lightened(0.2)
-	)
-	_text(
-		Vector2(x + 104, 145 + y_off),
-		"%s $%s" % [b.label + ("*" if lead == b.label else ""), Game.fmt(b.earned)],
-		12,
-		b.body_color.lightened(0.2)
-	)
-
-	# Relics: four sockets, filled as they're found.
-	_text(Vector2(x, 172 + y_off), "Relics", 12, Color("adb5bd"))
+## Four sockets, filled as the relics are found.
+func _draw_relic_sockets(x: float) -> void:
+	_text(Vector2(x, 188), "Relics", 12, Color("adb5bd"))
 	var i := 0
 	for id: String in Game.RELICS:
-		var c := Vector2(x + 62 + i * 22, 167 + y_off)
+		var c := Vector2(x + 62 + i * 22, 183)
 		i += 1
 		var has := game.has_relic(id)
-		var col: Color = Game.RELICS[id][2] if has else Color(1, 1, 1, 0.14)
+		var col: Color = Game.RELICS[id]["color"] if has else Color(1, 1, 1, 0.14)
 		_b.convex(
 			PackedVector2Array(
 				[c + Vector2(0, -8), c + Vector2(7, 0), c + Vector2(0, 8), c + Vector2(-7, 0)]
@@ -521,10 +546,10 @@ func _draw_warden_bar(sz: Vector2) -> void:
 		_b.rect_outline(sr, Color(1, 1, 1, 0.3), 1.0)
 	var tip := (
 		"shield up: hold both lit switches"
-		if wd.state == Warden.S.SHIELDED
+		if wd.state == Warden.State.SHIELDED
 		else "STUNNED - ram it!  %ds" % ceili(wd.stun_t)
 	)
-	if wd.state == Warden.S.DYING:
+	if wd.state == Warden.State.DYING:
 		tip = ""
 	_text_c(Rect2(r.position + Vector2(0, 30), Vector2(w, 0)), tip, 12, Color("e0e1dd"))
 
@@ -561,7 +586,7 @@ func _draw_end(sz: Vector2) -> void:
 		_text(Vector2(r.position.x + w - 170, ry), rows[i][1], 14, Color(1, 1, 1, a))
 	var p1 := game.rigs[0]
 	var p2 := game.rigs[1]
-	var lead := "" if p1.earned == p2.earned else (p1.label if p1.earned > p2.earned else p2.label)
+	var lead := game.top_earner()
 	var ey := y + 138 + rows.size() * 22 + 14
 	for p: Rig in [p1, p2]:
 		var px: float = r.position.x + (40.0 if p == p1 else w * 0.5 + 20.0)
@@ -569,7 +594,7 @@ func _draw_end(sz: Vector2) -> void:
 		c.a = a
 		_text(
 			Vector2(px, ey),
-			"%s  $%s%s" % [p.label, Game.fmt(p.earned), "  top earner" if lead == p.label else ""],
+			"%s  $%s%s" % [p.label, Game.fmt(p.earned), "  top earner" if lead == p else ""],
 			14,
 			c
 		)
