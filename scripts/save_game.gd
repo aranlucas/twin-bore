@@ -12,7 +12,10 @@ extends RefCounted
 const PATH := "user://savegame.dat"
 const VERSION := 1
 
-## Every key a save must have, and its type.
+## Every key a save must have, and its type. The arrays are positional:
+## "contract" is [ore, need, have, reward], "stats" is [income, rescues, tows,
+## vaults, time], "vaults" holds an [open, seen] pair per vault in the order
+## the world generates them, and "boulders" lists the cells of wobbling ones.
 const SCHEMA: Dictionary[String, int] = {
 	"version": TYPE_INT,
 	"seed_val": TYPE_INT,
@@ -35,6 +38,7 @@ const SCHEMA: Dictionary[String, int] = {
 	"warden_phase": TYPE_INT,
 	"rigs": TYPE_ARRAY,
 }
+## The same for each entry of "rigs".
 const RIG_SCHEMA: Dictionary[String, int] = {
 	"pos": TYPE_VECTOR2,
 	"facing": TYPE_INT,
@@ -60,28 +64,11 @@ static func snapshot(g: Game) -> Dictionary:
 		if r.carrying_core and w.core_home.x >= 0:
 			# The same thing a tow does: the Core sinks home and the magma drains.
 			grid[w.core_home.y * World.W + w.core_home.x] = World.CORE
-		(
-			rigs
-			. append(
-				{
-					"pos": r.dig_from if r.state == Rig.State.DIGGING else r.position,
-					"facing": r.facing,
-					"levels": r.levels.duplicate(),
-					"cargo": r.cargo.duplicate(),
-					"fuel": r.fuel,
-					"hull": r.hull,
-					"charges": r.charges,
-					"heat_shield": r.heat_shield,
-					"earned": r.earned,
-					"downed": r.state == Rig.State.DOWNED,
-					"down_timer": r.down_timer,
-					"down_reason": r.down_reason,
-				}
-			)
-		)
+		rigs.append(_rig_snapshot(r))
 	var boulders: Array[Vector2i] = []
 	for b in g.boulders:
 		boulders.append(b.cell)
+		# One in mid-air goes back on its perch, to fall again after loading.
 		var i := b.cell.y * World.W + b.cell.x
 		if b.falling and grid[i] == World.AIR:
 			grid[i] = World.BOULDER
@@ -114,6 +101,25 @@ static func snapshot(g: Game) -> Dictionary:
 	}
 
 
+## One rig as plain data. A rig halfway through a tile is saved where it stood
+## before it started on it.
+static func _rig_snapshot(r: Rig) -> Dictionary:
+	return {
+		"pos": r.dig_from if r.state == Rig.State.DIGGING else r.position,
+		"facing": r.facing,
+		"levels": r.levels.duplicate(),
+		"cargo": r.cargo.duplicate(),
+		"fuel": r.fuel,
+		"hull": r.hull,
+		"charges": r.charges,
+		"heat_shield": r.heat_shield,
+		"earned": r.earned,
+		"downed": r.state == Rig.State.DOWNED,
+		"down_timer": r.down_timer,
+		"down_reason": r.down_reason,
+	}
+
+
 ## Writes next to the real file first, so a crash mid-write can't eat the save.
 static func write(path: String, data: Dictionary) -> bool:
 	if path == "":
@@ -142,6 +148,7 @@ static func read(path: String) -> Dictionary:
 	return d if _valid(d) else {}
 
 
+## Deletes the save: a new run was chosen, or this one is won.
 static func erase(path: String) -> void:
 	if path != "" and FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
@@ -162,16 +169,26 @@ static func summary(d: Dictionary) -> String:
 static func restore(g: Game, d: Dictionary) -> void:
 	if d.is_empty():
 		return
-	var w := g.world
 	g.seed_val = d["seed_val"]
 	g.level = d["level"]
 	var grid: PackedByteArray = d["grid"]
-	w.restore_grid(g.level_seed(g.level), g.level, grid)
+	g.world.restore_grid(g.level_seed(g.level), g.level, grid)
 	g.reset_level_state()
 	g.transition = 0.0
 	g.show_end = false
 	g.burst_t = 0.0
+	_restore_team(g, d)
+	_restore_level(g, d)
+	var rigs: Array = d["rigs"]
+	for i in g.rigs.size():
+		var saved: Dictionary = rigs[i]
+		_restore_rig(g.rigs[i], saved)
+	g.snap_cameras()
+	g.show_card("RUN RESUMED", summary(d), 4.0)
 
+
+## What the team owns and has done: bank, relics, Sync, the order and the stats.
+static func _restore_team(g: Game, d: Dictionary) -> void:
 	g.bank = d["bank"]
 	g.won = d["won"]
 	g.core_recovered = d["core_recovered"]
@@ -197,6 +214,12 @@ static func restore(g: Game, d: Dictionary) -> void:
 	g.stats.vaults = st[3]
 	g.stats.time = st[4]
 
+
+## What the freshly rebuilt level needs on top of its grid: which vaults are
+## open (and so have a lift), which relics are gone, the boulders left wobbling
+## and how many shields the Warden has lost.
+static func _restore_level(g: Game, d: Dictionary) -> void:
+	var w := g.world
 	var vaults: Array = d["vaults"]
 	for i in mini(vaults.size(), w.vaults.size()):
 		var flags: Array = vaults[i]
@@ -215,13 +238,6 @@ static func restore(g: Game, d: Dictionary) -> void:
 	var phase: int = d["warden_phase"]
 	if g.warden != null and phase >= 0:
 		g.warden.phase = phase
-
-	var rigs: Array = d["rigs"]
-	for i in g.rigs.size():
-		var saved: Dictionary = rigs[i]
-		_restore_rig(g.rigs[i], saved)
-	g.snap_cameras()
-	g.show_card("RUN RESUMED", summary(d), 4.0)
 
 
 static func _restore_rig(r: Rig, s: Dictionary) -> void:
@@ -257,6 +273,8 @@ static func _restore_rig(r: Rig, s: Dictionary) -> void:
 		r.position = r.world.cell_center(cell)
 
 
+## A save is only loaded if every value in it has the right type and is in
+## range. Anything else reads as no save, rather than as half of one.
 static func _valid(d: Dictionary) -> bool:
 	if not _matches(d, SCHEMA) or d["version"] != VERSION:
 		return false
@@ -290,22 +308,28 @@ static func _valid(d: Dictionary) -> bool:
 	if rigs.size() != 2:
 		return false
 	for r: Variant in rigs:
-		if typeof(r) != TYPE_DICTIONARY:
+		if not _valid_rig(r):
 			return false
-		var rd: Dictionary = r
-		if not _matches(rd, RIG_SCHEMA) or not _all_of(rd["cargo"], TYPE_INT, -1):
+	return true
+
+
+static func _valid_rig(r: Variant) -> bool:
+	if typeof(r) != TYPE_DICTIONARY:
+		return false
+	var rd: Dictionary = r
+	if not _matches(rd, RIG_SCHEMA) or not _all_of(rd["cargo"], TYPE_INT, -1):
+		return false
+	var cargo: Array = rd["cargo"]
+	for t: int in cargo:
+		if not _is_tile(t):
 			return false
-		var cargo: Array = rd["cargo"]
-		for t: int in cargo:
-			if not _is_tile(t):
-				return false
-		var levels: Dictionary = rd["levels"]
-		for key: String in Rig.UPGRADE_ORDER:
-			if typeof(levels.get(key)) != TYPE_INT:
-				return false
-			var lv: int = levels[key]
-			if lv < 0 or lv > Rig.MAX_LEVEL:
-				return false
+	var levels: Dictionary = rd["levels"]
+	for key: String in Rig.UPGRADE_ORDER:
+		if typeof(levels.get(key)) != TYPE_INT:
+			return false
+		var lv: int = levels[key]
+		if lv < 0 or lv > Rig.MAX_LEVEL:
+			return false
 	return true
 
 
@@ -313,6 +337,7 @@ static func _is_tile(t: int) -> bool:
 	return t >= 0 and t < World.TYPE_COUNT
 
 
+## True when `d` has every key of `schema`, each holding a value of its type.
 static func _matches(d: Dictionary, schema: Dictionary[String, int]) -> bool:
 	for key: String in schema:
 		if not d.has(key) or typeof(d[key]) != schema[key]:

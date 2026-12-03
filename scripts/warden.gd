@@ -5,7 +5,7 @@ extends Node2D
 ## then it falls stunned and can be ground down with drills and blast charges.
 ## Three shields, three phases, each angrier than the last.
 
-enum S { DORMANT, SHIELDED, STUNNED, DYING, DEAD }
+enum State { DORMANT, SHIELDED, STUNNED, DYING, DEAD }
 
 const PHASES := 3
 const PHASE_HP := 260.0
@@ -21,26 +21,28 @@ const WAVE_SPEED := 340.0
 const SLEEP_AFTER := 6.0  # seconds with nobody in the hall before it resets
 const ATTACK_EVERY: Array[float] = [3.2, 2.7, 2.2]
 const PHASE_COLOR: Array[Color] = [Color("2dd4bf"), Color("fbbf24"), Color("f43f5e")]
+## Which two of the four floor switches can light up together (indices into
+## World.arena_switches, left to right).
 const PAIRS: Array[Vector2i] = [
 	Vector2i(0, 3), Vector2i(1, 2), Vector2i(0, 2), Vector2i(1, 3), Vector2i(0, 1), Vector2i(2, 3)
 ]
 
 var game: Game
-var state := S.DORMANT
+var state := State.DORMANT
 var phase := 0
 var hp := PHASE_HP
 ## The two floor switches that must be held right now.
 var active: Array[Vector2i] = []
 var beams: Array[Beam] = []
 var waves: Array[Wave] = []
-var attack_t := 2.5
-var attack_n := 0
-var slam_t := 0.0
-var stun_t := 0.0
-var hold_t := 0.0
-var idle_t := 0.0
-var die_t := 0.0
-var anim := 0.0
+var attack_t := 2.5  # seconds until the next attack
+var attack_n := 0  # attacks so far: from the second phase every other one is a slam
+var slam_t := 0.0  # seconds left of the dive to the floor that sends out shockwaves
+var stun_t := 0.0  # seconds of stun left
+var hold_t := 0.0  # how long both switches have been held
+var idle_t := 0.0  # how long the hall has been empty
+var die_t := 0.0  # seconds left of the death throes
+var anim := 0.0  # a running clock for everything that bobs, spins and blinks
 ## rig → seconds before its shield bump can hurt again
 var bump_cd: Dictionary[Rig, float] = {}
 var floor_y := 0.0
@@ -96,7 +98,7 @@ func color() -> Color:
 
 
 func awake() -> bool:
-	return state == S.SHIELDED or state == S.STUNNED or state == S.DYING
+	return state == State.SHIELDED or state == State.STUNNED or state == State.DYING
 
 
 ## Rigs that are up and inside the hall.
@@ -109,9 +111,9 @@ func fighters() -> Array[Rig]:
 
 
 func wake() -> void:
-	if state != S.DORMANT:
+	if state != State.DORMANT:
 		return
-	state = S.SHIELDED
+	state = State.SHIELDED
 	attack_t = 2.5
 	idle_t = 0.0
 	_pick_switches()
@@ -152,10 +154,10 @@ func _physics_process(dt: float) -> void:
 		queue_redraw()
 		return
 	match state:
-		S.DORMANT:
+		State.DORMANT:
 			if not fighters().is_empty():
 				wake()
-		S.SHIELDED:
+		State.SHIELDED:
 			_hover(dt)
 			_attacks(dt)
 			_update_beams(dt)
@@ -163,7 +165,7 @@ func _physics_process(dt: float) -> void:
 			_bump()
 			_check_switches(dt)
 			_check_idle(dt)
-		S.STUNNED:
+		State.STUNNED:
 			position.y = move_toward(position.y, floor_y - RADIUS - 6.0, 300.0 * dt)
 			_ram(dt)
 			stun_t -= dt
@@ -174,7 +176,7 @@ func _physics_process(dt: float) -> void:
 				game.say_all("The Warden's shield is back. Hit the switches again!", 3.0)
 			else:
 				_check_idle(dt)
-		S.DYING:
+		State.DYING:
 			die_t -= dt
 			if _rng.randf() < 0.35:
 				var p := position + Vector2(_rng.randf_range(-40, 40), _rng.randf_range(-40, 40))
@@ -182,7 +184,7 @@ func _physics_process(dt: float) -> void:
 				game.fx.ring(p, Color("fff3b0"), 40.0)
 				game.shake(position, 9.0)
 			if die_t <= 0.0:
-				state = S.DEAD
+				state = State.DEAD
 				position.y = floor_y - 20.0
 				game.fx.ring(position, Color.WHITE, 320.0)
 				game.shake(position, 18.0)
@@ -301,20 +303,17 @@ func _bump() -> void:
 
 
 func _check_switches(dt: float) -> void:
-	var on := 0
-	for sw in active:
-		if game.switch_occupant(sw) != null:
-			on += 1
-	if on < 2:
+	if game.switches_held(active) < 2:
 		hold_t = 0.0
 		return
 	hold_t += dt
 	if hold_t >= 0.4:
-		_stun()
+		stun()
 
 
-func _stun() -> void:
-	state = S.STUNNED
+## The shield drops: for STUN_TIME seconds the Warden can be hurt.
+func stun() -> void:
+	state = State.STUNNED
 	stun_t = STUN_TIME
 	beams.clear()
 	waves.clear()
@@ -338,11 +337,11 @@ func _ram(dt: float) -> void:
 func blast_hit(origin: Vector2, by: Rig) -> void:
 	if origin.distance_to(position) > RADIUS + 80.0:
 		return
-	if state == S.STUNNED:
+	if state == State.STUNNED:
 		hp -= BLAST_DAMAGE
 		game.fx.text(position + Vector2(0, -50), "-%d" % int(BLAST_DAMAGE), Color("ffd166"))
 		game.fx.burst(position, Color("ffd166"), 20, 260.0)
-	elif state == S.SHIELDED:
+	elif state == State.SHIELDED:
 		by.say("The shield shrugs it off. Hold the lit switches first!", 2.5)
 
 
@@ -351,7 +350,7 @@ func _next_phase() -> void:
 	game.fx.ring(position, Color.WHITE, 220.0)
 	game.shake(position, 14.0)
 	if phase >= PHASES:
-		state = S.DYING
+		state = State.DYING
 		die_t = 3.2
 		game.say_all("THE WARDEN IS BREAKING APART!", 4.0)
 		return
@@ -364,7 +363,7 @@ func _next_phase() -> void:
 
 
 func _reshield() -> void:
-	state = S.SHIELDED
+	state = State.SHIELDED
 	hold_t = 0.0
 	attack_t = 1.6
 	_pick_switches()
@@ -392,7 +391,7 @@ func _check_idle(dt: float) -> void:
 	idle_t += dt
 	if idle_t < SLEEP_AFTER:
 		return
-	state = S.DORMANT
+	state = State.DORMANT
 	hp = PHASE_HP
 	idle_t = 0.0
 	beams.clear()
@@ -408,80 +407,33 @@ func _check_idle(dt: float) -> void:
 
 func _draw() -> void:
 	var col := color()
-	var w := game.world
 	var b := _batch
-	# Hall effects are drawn in world space.
-	# Hall effects sit still in the world while the body is drawn interpolated.
-	b.xform = Transform2D(0.0, -visual_position())
-	if state == S.SHIELDED:
-		for sw in active:
-			var c := w.cell_center(sw)
-			var on := game.switch_occupant(sw) != null
-			var sc := Color("80ed99") if on else col
-			b.rect(
-				Rect2(c.x - 14, c.y - 16 - 150, 28, 150),
-				Color(sc.r, sc.g, sc.b, 0.10 + 0.06 * sin(anim * 5.0))
-			)
-			b.arc(c + Vector2(0, -16), 16.0 + sin(anim * 5.0) * 3.0, PI, TAU, 16, sc, 3.0)
-			b.tri(
-				c + Vector2(-7, -50 + sin(anim * 5.0) * 4.0),
-				c + Vector2(7, -50 + sin(anim * 5.0) * 4.0),
-				c + Vector2(0, -38 + sin(anim * 5.0) * 4.0),
-				sc
-			)
-	var top := float(w.arena_rect.position.y * World.TILE)
-	for beam in beams:
-		var x := beam.x
-		if beam.t > 0.0:
-			var a := 0.25 + 0.35 * absf(sin(anim * 22.0))
-			b.rect(Rect2(x - 15, top, 30, floor_y - top), Color(1, 0.2, 0.25, a * 0.35))
-			b.line(Vector2(x, top), Vector2(x, floor_y), Color(1, 0.3, 0.3, a), 2.0)
-		else:
-			b.rect(Rect2(x - 17, top, 34, floor_y - top), Color(col.r, col.g, col.b, 0.55))
-			b.rect(Rect2(x - 8, top, 16, floor_y - top), Color(1, 1, 1, 0.9))
-	for wv in waves:
-		var x := wv.x
-		var d := wv.dir
-		b.tri(
-			Vector2(x - d * 26.0, floor_y),
-			Vector2(x, floor_y - 26.0),
-			Vector2(x + d * 8.0, floor_y),
-			Color(col.r, col.g, col.b, 0.85)
-		)
-		b.tri(
-			Vector2(x - d * 12.0, floor_y),
-			Vector2(x, floor_y - 14.0),
-			Vector2(x + d * 4.0, floor_y),
-			Color(1, 1, 1, 0.9)
-		)
-	b.xform = Transform2D.IDENTITY
+	_draw_hall(col)
 
-	if state == S.DEAD:
+	if state == State.DEAD:
 		_draw_body(Color("23232e"), Color("15151c"), col.darkened(0.7), false)
 		b.flush(get_canvas_item())
 		return
 	var jitter := Vector2.ZERO
-	if state == S.DYING or state == S.STUNNED:
+	if state == State.DYING or state == State.STUNNED:
 		jitter = Vector2(randf_range(-2, 2), randf_range(-2, 2))
 	b.xform = Transform2D(0.0, jitter)
 
-	if state == S.SHIELDED:
-		b.circle(Vector2.ZERO, RADIUS + 16.0, Color(col.r, col.g, col.b, 0.10))
+	if state == State.SHIELDED:
+		b.circle(Vector2.ZERO, RADIUS + 16.0, Color(col, 0.10))
 		for i in 3:
 			var a0 := anim * 1.4 + i * TAU / 3.0
-			b.arc(
-				Vector2.ZERO, RADIUS + 16.0, a0, a0 + 1.5, 16, Color(col.r, col.g, col.b, 0.85), 3.0
-			)
+			b.arc(Vector2.ZERO, RADIUS + 16.0, a0, a0 + 1.5, 16, Color(col, 0.85), 3.0)
 		if slam_t > 0.0:
 			b.arc(Vector2.ZERO, RADIUS + 24.0, 0.3, PI - 0.3, 16, Color(1, 1, 1, 0.8), 4.0)
 
 	var shell := Color("3d405b")
 	var plate := Color("2b2d42")
-	if state == S.DYING and fmod(anim, 0.16) < 0.08:
+	if state == State.DYING and fmod(anim, 0.16) < 0.08:
 		shell = Color.WHITE
-	_draw_body(shell, plate, col, state != S.DORMANT)
+	_draw_body(shell, plate, col, state != State.DORMANT)
 
-	if state == S.STUNNED:
+	if state == State.STUNNED:
 		b.arc(
 			Vector2.ZERO,
 			RADIUS + 10.0,
@@ -507,6 +459,55 @@ func _draw() -> void:
 	b.flush(get_canvas_item())
 
 
+## The lit switches' beacons, the beams and the shockwaves.
+func _draw_hall(col: Color) -> void:
+	var w := game.world
+	var b := _batch
+	# These sit still in the world while the body is drawn interpolated.
+	b.xform = Transform2D(0.0, -visual_position())
+	if state == State.SHIELDED:
+		for sw in active:
+			var c := w.cell_center(sw)
+			var on := game.switch_occupant(sw) != null
+			var sc := Color("80ed99") if on else col
+			b.rect(
+				Rect2(c.x - 14, c.y - 16 - 150, 28, 150), Color(sc, 0.10 + 0.06 * sin(anim * 5.0))
+			)
+			b.arc(c + Vector2(0, -16), 16.0 + sin(anim * 5.0) * 3.0, PI, TAU, 16, sc, 3.0)
+			b.tri(
+				c + Vector2(-7, -50 + sin(anim * 5.0) * 4.0),
+				c + Vector2(7, -50 + sin(anim * 5.0) * 4.0),
+				c + Vector2(0, -38 + sin(anim * 5.0) * 4.0),
+				sc
+			)
+	var top := float(w.arena_rect.position.y * World.TILE)
+	for beam in beams:
+		var x := beam.x
+		if beam.t > 0.0:
+			var a := 0.25 + 0.35 * absf(sin(anim * 22.0))
+			b.rect(Rect2(x - 15, top, 30, floor_y - top), Color(1, 0.2, 0.25, a * 0.35))
+			b.line(Vector2(x, top), Vector2(x, floor_y), Color(1, 0.3, 0.3, a), 2.0)
+		else:
+			b.rect(Rect2(x - 17, top, 34, floor_y - top), Color(col, 0.55))
+			b.rect(Rect2(x - 8, top, 16, floor_y - top), Color(1, 1, 1, 0.9))
+	for wv in waves:
+		var x := wv.x
+		var d := wv.dir
+		b.tri(
+			Vector2(x - d * 26.0, floor_y),
+			Vector2(x, floor_y - 26.0),
+			Vector2(x + d * 8.0, floor_y),
+			Color(col, 0.85)
+		)
+		b.tri(
+			Vector2(x - d * 12.0, floor_y),
+			Vector2(x, floor_y - 14.0),
+			Vector2(x + d * 4.0, floor_y),
+			Color(1, 1, 1, 0.9)
+		)
+	b.xform = Transform2D.IDENTITY
+
+
 func _draw_body(shell: Color, plate: Color, col: Color, alive: bool) -> void:
 	var b := _batch
 	var pts := PackedVector2Array()
@@ -528,9 +529,9 @@ func _draw_body(shell: Color, plate: Color, col: Color, alive: bool) -> void:
 	b.circle(Vector2.ZERO, 24.0, plate)
 	b.arc(Vector2.ZERO, 24.0, 0, TAU, 24, col.darkened(0.3), 2.0)
 	# The eye follows the nearest rig.
-	if alive and state != S.STUNNED:
+	if alive and state != State.STUNNED:
 		var look := Vector2.DOWN
-		var best := 1.0e9
+		var best := INF
 		for r in game.rigs:
 			var d := r.position.distance_to(position)
 			if d < best:

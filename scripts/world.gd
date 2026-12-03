@@ -16,6 +16,8 @@ const GATE_X0 := 37  # the old Gate's plating on the Crust surface
 const GATE_X1 := 44
 const METERS_PER_TILE := 4
 
+# Tile ids. A save stores the grid as these numbers, and is_ore() and lights_in()
+# rely on their order, so add new tiles at the end instead of renumbering.
 const AIR := 0
 const GRASS := 1
 const DIRT := 2
@@ -50,177 +52,181 @@ const LUMEN := 30
 const MOSS := 31
 const TYPE_COUNT := 32
 
-const NAMES: Array[String] = [
-	"Air",
-	"Topsoil",
-	"Dirt",
-	"Clay",
-	"Stone",
-	"Basalt",
-	"Bedrock",
-	"Boulder",
-	"Plate",
-	"Magma",
-	"Gas pocket",
-	"Vault wall",
-	"Switch",
-	"Rustite",
-	"Bluecap",
-	"Sunstone",
-	"Glimmer",
-	"Verdite",
-	"Heartcore",
-	"Ancient Core",
-	"Frostglass",
-	"Starmetal",
-	"Voidpearl",
-	"Relic",
-	"Lift station",
-	"Frost shale",
-	"Geode rock",
-	"Obsidian",
-	"Ice",
-	"Crumbling rock",
-	"Lumen crystal",
-	"Glowmoss"
-]
+## What the game calls each tile on screen.
+const NAMES: Dictionary[int, String] = {
+	AIR: "Air",
+	GRASS: "Topsoil",
+	DIRT: "Dirt",
+	CLAY: "Clay",
+	STONE: "Stone",
+	BASALT: "Basalt",
+	BEDROCK: "Bedrock",
+	BOULDER: "Boulder",
+	PLATE: "Plate",
+	MAGMA: "Magma",
+	GAS: "Gas pocket",
+	VAULT: "Vault wall",
+	SWITCH: "Switch",
+	RUSTITE: "Rustite",
+	BLUECAP: "Bluecap",
+	SUNSTONE: "Sunstone",
+	GLIMMER: "Glimmer",
+	VERDITE: "Verdite",
+	HEARTCORE: "Heartcore",
+	CORE: "Ancient Core",
+	FROSTGLASS: "Frostglass",
+	STARMETAL: "Starmetal",
+	VOIDPEARL: "Voidpearl",
+	RELIC: "Relic",
+	LIFT: "Lift station",
+	SHALE: "Frost shale",
+	GEODE: "Geode rock",
+	OBSIDIAN: "Obsidian",
+	ICE: "Ice",
+	CRUMBLE: "Crumbling rock",
+	LUMEN: "Lumen crystal",
+	MOSS: "Glowmoss",
+}
 ## Seconds-ish of drilling at drill power 1.0 (times DIG_BASE). Negative = undrillable.
-const HARDNESS: Array[float] = [
-	0.0,
-	0.8,
-	1.0,
-	1.7,
-	2.8,
-	4.2,
-	-1.0,
-	-1.0,
-	-1.0,
-	1.5,
-	1.2,
-	-1.0,
-	-1.0,
-	1.3,
-	1.8,
-	2.6,
-	3.4,
-	4.4,
-	5.0,
-	2.0,
-	5.4,
-	6.4,
-	7.4,
-	2.0,
-	-1.0,
-	3.6,
-	5.0,
-	6.8,
-	1.6,
-	0.8,
-	1.2,
-	2.5
-]
-const VALUE: Array[int] = [
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	20,
-	45,
-	110,
-	260,
-	600,
-	2000,
-	0,
-	900,
-	2000,
-	4500,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0,
-	0
-]
-const BASE_COLOR: Array[Color] = [
-	Color(0, 0, 0, 0),
-	Color("6b4a2b"),
-	Color("6b4a2b"),
-	Color("8a5a3c"),
-	Color("5f5a58"),
-	Color("3b3845"),
-	Color("1c1a22"),
-	Color("4a4440"),
-	Color("5c6770"),
-	Color("c2410c"),
-	Color("5f5a58"),
-	Color("2b2d42"),
-	Color("343a40"),
-	Color("6b4a2b"),
-	Color("8a5a3c"),
-	Color("5f5a58"),
-	Color("5f5a58"),
-	Color("3b3845"),
-	Color("3b3845"),
-	Color("14121a"),
-	Color("45566e"),
-	Color("4b3f63"),
-	Color("1f1b2b"),
-	Color("2b2d42"),
-	Color("3a4750"),
-	Color("45566e"),
-	Color("4b3f63"),
-	Color("1f1b2b"),
-	Color("8fcbe0"),
-	Color("7d6f66"),
-	Color("4b3f63"),
-	Color("45566e")
-]
-const GEM_COLOR: Array[Color] = [
-	Color(0, 0, 0, 0),
-	Color(0, 0, 0, 0),
-	Color(0, 0, 0, 0),
-	Color(0, 0, 0, 0),
-	Color(0, 0, 0, 0),
-	Color(0, 0, 0, 0),
-	Color(0, 0, 0, 0),
-	Color(0, 0, 0, 0),
-	Color(0, 0, 0, 0),
-	Color(0, 0, 0, 0),
-	Color("b5e48c"),
-	Color("72efdd"),
-	Color("72efdd"),
-	Color("e07a3f"),
-	Color("4cc9f0"),
-	Color("ffd60a"),
-	Color("f72585"),
-	Color("80ed99"),
-	Color("ff2e2e"),
-	Color("ff9e00"),
-	Color("a8e8ff"),
-	Color("e6e9f5"),
-	Color("b388ff"),
-	Color("ffd166"),
-	Color("80ed99"),
-	Color(0, 0, 0, 0),
-	Color(0, 0, 0, 0),
-	Color(0, 0, 0, 0),
-	Color(0, 0, 0, 0),
-	Color(0, 0, 0, 0),
-	Color("7dffcf"),
-	Color("5eead4")
-]
+const HARDNESS: Dictionary[int, float] = {
+	AIR: 0.0,
+	GRASS: 0.8,
+	DIRT: 1.0,
+	CLAY: 1.7,
+	STONE: 2.8,
+	BASALT: 4.2,
+	BEDROCK: -1.0,
+	BOULDER: -1.0,
+	PLATE: -1.0,
+	MAGMA: 1.5,
+	GAS: 1.2,
+	VAULT: -1.0,
+	SWITCH: -1.0,
+	RUSTITE: 1.3,
+	BLUECAP: 1.8,
+	SUNSTONE: 2.6,
+	GLIMMER: 3.4,
+	VERDITE: 4.4,
+	HEARTCORE: 5.0,
+	CORE: 2.0,
+	FROSTGLASS: 5.4,
+	STARMETAL: 6.4,
+	VOIDPEARL: 7.4,
+	RELIC: 2.0,
+	LIFT: -1.0,
+	SHALE: 3.6,
+	GEODE: 5.0,
+	OBSIDIAN: 6.8,
+	ICE: 1.6,
+	CRUMBLE: 0.8,
+	LUMEN: 1.2,
+	MOSS: 2.5,
+}
+## What one unit of ore sells for at the depot.
+const VALUE: Dictionary[int, int] = {
+	AIR: 0,
+	GRASS: 0,
+	DIRT: 0,
+	CLAY: 0,
+	STONE: 0,
+	BASALT: 0,
+	BEDROCK: 0,
+	BOULDER: 0,
+	PLATE: 0,
+	MAGMA: 0,
+	GAS: 0,
+	VAULT: 0,
+	SWITCH: 0,
+	RUSTITE: 20,
+	BLUECAP: 45,
+	SUNSTONE: 110,
+	GLIMMER: 260,
+	VERDITE: 600,
+	HEARTCORE: 2000,
+	CORE: 0,
+	FROSTGLASS: 900,
+	STARMETAL: 2000,
+	VOIDPEARL: 4500,
+	RELIC: 0,
+	LIFT: 0,
+	SHALE: 0,
+	GEODE: 0,
+	OBSIDIAN: 0,
+	ICE: 0,
+	CRUMBLE: 0,
+	LUMEN: 0,
+	MOSS: 0,
+}
+## The colour of the rock itself. An ore tile is painted as its host rock.
+const BASE_COLOR: Dictionary[int, Color] = {
+	AIR: Color(0, 0, 0, 0),
+	GRASS: Color("6b4a2b"),
+	DIRT: Color("6b4a2b"),
+	CLAY: Color("8a5a3c"),
+	STONE: Color("5f5a58"),
+	BASALT: Color("3b3845"),
+	BEDROCK: Color("1c1a22"),
+	BOULDER: Color("4a4440"),
+	PLATE: Color("5c6770"),
+	MAGMA: Color("c2410c"),
+	GAS: Color("5f5a58"),
+	VAULT: Color("2b2d42"),
+	SWITCH: Color("343a40"),
+	RUSTITE: Color("6b4a2b"),
+	BLUECAP: Color("8a5a3c"),
+	SUNSTONE: Color("5f5a58"),
+	GLIMMER: Color("5f5a58"),
+	VERDITE: Color("3b3845"),
+	HEARTCORE: Color("3b3845"),
+	CORE: Color("14121a"),
+	FROSTGLASS: Color("45566e"),
+	STARMETAL: Color("4b3f63"),
+	VOIDPEARL: Color("1f1b2b"),
+	RELIC: Color("2b2d42"),
+	LIFT: Color("3a4750"),
+	SHALE: Color("45566e"),
+	GEODE: Color("4b3f63"),
+	OBSIDIAN: Color("1f1b2b"),
+	ICE: Color("8fcbe0"),
+	CRUMBLE: Color("7d6f66"),
+	LUMEN: Color("4b3f63"),
+	MOSS: Color("45566e"),
+}
+## The colour of what is set in the rock, or of the tile's glow. Clear for plain rock.
+const GEM_COLOR: Dictionary[int, Color] = {
+	AIR: Color(0, 0, 0, 0),
+	GRASS: Color(0, 0, 0, 0),
+	DIRT: Color(0, 0, 0, 0),
+	CLAY: Color(0, 0, 0, 0),
+	STONE: Color(0, 0, 0, 0),
+	BASALT: Color(0, 0, 0, 0),
+	BEDROCK: Color(0, 0, 0, 0),
+	BOULDER: Color(0, 0, 0, 0),
+	PLATE: Color(0, 0, 0, 0),
+	MAGMA: Color(0, 0, 0, 0),
+	GAS: Color("b5e48c"),
+	VAULT: Color("72efdd"),
+	SWITCH: Color("72efdd"),
+	RUSTITE: Color("e07a3f"),
+	BLUECAP: Color("4cc9f0"),
+	SUNSTONE: Color("ffd60a"),
+	GLIMMER: Color("f72585"),
+	VERDITE: Color("80ed99"),
+	HEARTCORE: Color("ff2e2e"),
+	CORE: Color("ff9e00"),
+	FROSTGLASS: Color("a8e8ff"),
+	STARMETAL: Color("e6e9f5"),
+	VOIDPEARL: Color("b388ff"),
+	RELIC: Color("ffd166"),
+	LIFT: Color("80ed99"),
+	SHALE: Color(0, 0, 0, 0),
+	GEODE: Color(0, 0, 0, 0),
+	OBSIDIAN: Color(0, 0, 0, 0),
+	ICE: Color(0, 0, 0, 0),
+	CRUMBLE: Color(0, 0, 0, 0),
+	LUMEN: Color("7dffcf"),
+	MOSS: Color("5eead4"),
+}
 ## Tiles that shine in the dark: tile → (light radius in tiles, strength 0..1).
 const GLOW: Dictionary[int, Vector2] = {
 	MAGMA: Vector2(2.6, 0.9),
@@ -290,7 +296,14 @@ const LEVELS: Array[Dictionary] = [
 	},
 ]
 
+## Painted looks per tile type; a cell picks one by its position.
 const VARIANTS := 2
+## Edge masks: one bit per side (1 up, 2 right, 4 down, 8 left), in _DIRS order.
+const MASKS := 16
+# Atlas sources in the tileset built by _build_tileset().
+const SRC_ROCK := 0  # column = tile type, row = variant * MASKS + mask of sides open to air
+const SRC_FEATURE := 1  # ore, boulders, gas and crystals on a clear background
+const SRC_SHADOW := 2  # contact shadows, column = mask of solid neighbours
 const _DIRS: Array[Vector2i] = [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
 
 var level := 0
@@ -312,7 +325,7 @@ var wall_tex: ImageTexture
 var vaults: Array[Vault] = []
 var core_home := Vector2i(-1, -1)
 ## cell → relic id, for RELIC tiles still in the ground
-var relics := {}
+var relics: Dictionary[Vector2i, String] = {}
 ## Gate pads on the Crust surface (switch tiles); empty on other levels.
 var gate_pads: Array[Vector2i] = []
 ## The Warden's chamber (only in the Hollow): its interior cells, floor row and
@@ -322,8 +335,6 @@ var arena_floor := -1
 var arena_switches: Array[Vector2i] = []
 
 
-## A sealed chamber that opens while both rigs stand on its two switches. The
-## Warden's hall has one too: its roof gate ("arena").
 ## A glowing tile: where it is, how far its light reaches and how bright it is.
 class Light:
 	var pos: Vector2
@@ -338,6 +349,8 @@ class Light:
 		tile = p_tile
 
 
+## A sealed chamber that opens while both rigs stand on its two switches. The
+## Warden's hall has one too: its roof gate ("arena").
 class Vault:
 	var x0: int  ## interior top-left cell
 	var y0: int
@@ -390,7 +403,7 @@ func _init() -> void:
 	tilemap.tile_set = ts
 	add_child(tilemap)
 	features = TileMapLayer.new()
-	features.tile_set = tilemap.tile_set
+	features.tile_set = ts
 	add_child(features)
 
 
@@ -432,12 +445,12 @@ func is_ore(t: int) -> bool:
 	return (t >= RUSTITE and t <= HEARTCORE) or (t >= FROSTGLASS and t <= VOIDPEARL)
 
 
-## Plain strata rock that veins and ore may replace.
 ## Drawn as a feature set into the surrounding rock rather than as its own block.
 func is_embedded(t: int) -> bool:
 	return is_ore(t) or t == BOULDER or t == GAS or t == LUMEN
 
 
+## Plain strata rock that veins and ore may replace.
 func is_ground(t: int) -> bool:
 	return (
 		t == DIRT
@@ -494,8 +507,8 @@ func in_arena(p: Vector2) -> bool:
 	return has_arena() and arena_rect.has_point(cell_of(p))
 
 
-## Light-emitting cells inside a cell rect, nearest to its centre first:
-## [[world pos, radius px, strength], ...]. With `ore_glints`, ore counts too.
+## Light-emitting cells inside a cell rect. With `ore_glints`, ore counts too.
+## Over `limit`, only the ones nearest the rect's centre are kept.
 func lights_in(rect: Rect2i, ore_glints: bool, limit: int) -> Array[Light]:
 	var out: Array[Light] = []
 	var y0 := maxi(rect.position.y, 0)
@@ -526,6 +539,9 @@ func lights_in(rect: Rect2i, ore_glints: bool, limit: int) -> Array[Light]:
 # --- generation --------------------------------------------------------------
 
 
+## Builds level `lvl` from scratch. The same seed always gives the same world,
+## which is what lets a save keep only the grid. The steps below share one rng,
+## so their order is part of the result.
 func generate(seed_val: int, lvl := 0) -> void:
 	level = lvl
 	var cfg: Dictionary = LEVELS[lvl]
@@ -539,6 +555,21 @@ func generate(seed_val: int, lvl := 0) -> void:
 	host.resize(W * h)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val
+
+	_lay_strata(cfg, seed_val, rng)
+	_scatter_veins(cfg, rng)
+	_grow_lumen(cfg, rng)
+	for y in range(h - 2, h):
+		for x in W:
+			grid[y * W + x] = BEDROCK
+	_place_chambers(cfg, rng)
+	_clear_surface(cfg)
+	_refresh_all()
+
+
+## Fills the grid with its rock layers, caves and boulders, and records the
+## plain rock of every cell in `host`.
+func _lay_strata(cfg: Dictionary, seed_val: int, rng: RandomNumberGenerator) -> void:
 	var caves := FastNoiseLite.new()
 	caves.seed = seed_val
 	caves.frequency = cfg["cave_freq"]
@@ -548,27 +579,32 @@ func generate(seed_val: int, lvl := 0) -> void:
 	var strata: Array = cfg["strata"]
 	var base: int = strata[0][1]
 	var cut: float = cfg["cave_cut"]
+	# Boulders: a chance per cell, plus a little more with every row down.
 	var boulders: Array = cfg["boulders"]
-	var b0: float = boulders[0]
-	var b1: float = boulders[1]
+	var boulder_chance: float = boulders[0]
+	var boulder_falloff: float = boulders[1]
 
 	for y in h:
 		for x in W:
-			var d := float(y) + strata_noise.get_noise_2d(x, y) * 28.0
+			# The noise warps the layer boundaries so they aren't ruler-straight.
+			var depth := float(y) + strata_noise.get_noise_2d(x, y) * 28.0
 			var t := base
 			for s: Array in strata:
 				var from: float = s[0]
-				if d > from:
+				if depth > from:
 					t = s[1]
 			host[y * W + x] = t
 			if y == 0:
 				t = cfg["top"]
 			elif y > 6 and caves.get_noise_2d(x, y * 1.6) > cut:
 				t = AIR
-			elif y > 5 and rng.randf() < b0 + y / b1:
+			elif y > 5 and rng.randf() < boulder_chance + y / boulder_falloff:
 				t = BOULDER
 			grid[y * W + x] = t
 
+
+## Ore bands first, then the hazard veins (magma, gas, ice, crumbling rock).
+func _scatter_veins(cfg: Dictionary, rng: RandomNumberGenerator) -> void:
 	for band: Array in cfg["ore_bands"]:
 		var ore: int = band[0]
 		var y_min: int = band[1]
@@ -598,17 +634,20 @@ func generate(seed_val: int, lvl := 0) -> void:
 				rng.randi_range(min_size, max_size)
 			)
 
+
+## Lumen crystals grow out of rock that faces a cave.
+func _grow_lumen(cfg: Dictionary, rng: RandomNumberGenerator) -> void:
 	var lumen: float = cfg["lumen"]
-	if lumen > 0.0:
-		for y in range(4, h - 18):
-			for x in range(1, W - 1):
-				if is_ground(grid[y * W + x]) and rng.randf() < lumen and _touches_air(x, y):
-					grid[y * W + x] = LUMEN
+	if lumen <= 0.0:
+		return
+	for y in range(4, h - 18):
+		for x in range(1, W - 1):
+			if is_ground(grid[y * W + x]) and rng.randf() < lumen and _touches_air(x, y):
+				grid[y * W + x] = LUMEN
 
-	for y in range(h - 2, h):
-		for x in W:
-			grid[y * W + x] = BEDROCK
 
+## The twin vaults, then the level's finale: the Core's vault or the Warden's hall.
+func _place_chambers(cfg: Dictionary, rng: RandomNumberGenerator) -> void:
 	vaults.clear()
 	relics.clear()
 	gate_pads.clear()
@@ -626,14 +665,19 @@ func generate(seed_val: int, lvl := 0) -> void:
 	else:
 		_place_arena()
 
-	# Safe start: the pad, and plain ground just under the base area.
+
+## A safe start: the depot pad with plain ground just under the base area and,
+## on the Crust, the Gate's plating and its two pads.
+func _clear_surface(cfg: Dictionary) -> void:
+	var strata: Array = cfg["strata"]
+	var base: int = strata[0][1]
 	for x in range(PAD_X0, PAD_X1 + 1):
 		grid[x] = PLATE
 	for y in range(1, 4):
 		for x in range(0, 14):
 			if not is_ground(grid[y * W + x]) and not is_ore(grid[y * W + x]):
 				grid[y * W + x] = base
-	if lvl == 0:
+	if level == 0:
 		for x in range(GATE_X0, GATE_X1 + 1):
 			grid[x] = PLATE
 			for y in range(1, 3):
@@ -641,8 +685,6 @@ func generate(seed_val: int, lvl := 0) -> void:
 		gate_pads = [Vector2i(GATE_X0 + 2, 0), Vector2i(GATE_X1 - 2, 0)]
 		for p in gate_pads:
 			grid[p.x] = SWITCH
-
-	_refresh_all()
 
 
 ## Rebuilds a saved level: the same terrain from its seed, then the tiles as
@@ -790,8 +832,8 @@ func _vein(rng: RandomNumberGenerator, t: int, x: int, y: int, size: int) -> voi
 # --- tile rendering ------------------------------------------------------------
 
 
-## Atlas layout: column = tile type, row = variant * 16 + edge mask, where the
-## mask has a bit per side that faces open air (1 up, 2 right, 4 down, 8 left).
+## Redraws one cell from the grid: its rock, any feature set into it, or, for
+## an open cell, the shadow its solid neighbours cast.
 func _refresh(c: Vector2i) -> void:
 	if c.x < 0 or c.x >= W or c.y < 0 or c.y >= h:
 		return
@@ -806,7 +848,7 @@ func _refresh(c: Vector2i) -> void:
 		if solid == 0:
 			shadows.erase_cell(c)
 		else:
-			shadows.set_cell(c, 2, Vector2i(solid, 0))
+			shadows.set_cell(c, SRC_SHADOW, Vector2i(solid, 0))
 		return
 	shadows.erase_cell(c)
 	var mask := 0
@@ -815,58 +857,77 @@ func _refresh(c: Vector2i) -> void:
 			mask |= 1 << i
 	var variant := (c.x * 7 + c.y * 13 + (c.x * c.y) % 5) % VARIANTS
 	if is_embedded(t):
-		tilemap.set_cell(c, 0, Vector2i(host[c.y * W + c.x], variant * 16 + mask))
-		features.set_cell(c, 1, Vector2i(t, variant))
+		tilemap.set_cell(c, SRC_ROCK, Vector2i(host[c.y * W + c.x], variant * MASKS + mask))
+		features.set_cell(c, SRC_FEATURE, Vector2i(t, variant))
 	else:
-		tilemap.set_cell(c, 0, Vector2i(t, variant * 16 + mask))
+		tilemap.set_cell(c, SRC_ROCK, Vector2i(t, variant * MASKS + mask))
 		features.erase_cell(c)
 
 
 func _build_tileset() -> TileSet:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1234
+	var ts := TileSet.new()
+	ts.tile_size = Vector2i(TILE, TILE)
+	# The rock and feature painters share one rng, so their order matters.
+	ts.add_source(_build_rock_atlas(rng), SRC_ROCK)
+	ts.add_source(_build_feature_atlas(rng), SRC_FEATURE)
+	ts.add_source(_build_shadow_atlas(), SRC_SHADOW)
+	return ts
+
+
+func _atlas(img: Image) -> TileSetAtlasSource:
+	var atlas := TileSetAtlasSource.new()
+	atlas.texture = ImageTexture.create_from_image(img)
+	atlas.texture_region_size = Vector2i(TILE, TILE)
+	return atlas
+
+
+## Every tile type in each variant, shaded for each combination of open sides.
+func _build_rock_atlas(rng: RandomNumberGenerator) -> TileSetAtlasSource:
 	var bases := Image.create(TILE * TYPE_COUNT, TILE * VARIANTS, false, Image.FORMAT_RGBA8)
 	for t in range(1, TYPE_COUNT):
 		for v in VARIANTS:
 			_paint_tile(bases, t * TILE, v * TILE, t, rng)
-	var img := Image.create(TILE * TYPE_COUNT, TILE * 16 * VARIANTS, false, Image.FORMAT_RGBA8)
+	var img := Image.create(TILE * TYPE_COUNT, TILE * MASKS * VARIANTS, false, Image.FORMAT_RGBA8)
 	for t in range(1, TYPE_COUNT):
 		for v in VARIANTS:
 			var src := Rect2i(t * TILE, v * TILE, TILE, TILE)
-			for mask in 16:
-				var dst := Vector2i(t * TILE, (v * 16 + mask) * TILE)
+			for mask in MASKS:
+				var dst := Vector2i(t * TILE, (v * MASKS + mask) * TILE)
 				img.blit_rect(bases, src, dst)
 				if mask != 0:
 					_paint_edges(img, dst.x, dst.y, t, mask)
-	var ts := TileSet.new()
-	ts.tile_size = Vector2i(TILE, TILE)
-	var src_atlas := TileSetAtlasSource.new()
-	src_atlas.texture = ImageTexture.create_from_image(img)
-	src_atlas.texture_region_size = Vector2i(TILE, TILE)
-	ts.add_source(src_atlas, 0)
+	var atlas := _atlas(img)
 	for t in range(1, TYPE_COUNT):
-		for row in 16 * VARIANTS:
-			src_atlas.create_tile(Vector2i(t, row))
-	# Source 1: features with a clear background, laid over their host rock.
-	var over := Image.create(TILE * TYPE_COUNT, TILE * VARIANTS, false, Image.FORMAT_RGBA8)
-	var feat_atlas := TileSetAtlasSource.new()
+		for row in MASKS * VARIANTS:
+			atlas.create_tile(Vector2i(t, row))
+	return atlas
+
+
+## Features with a clear background, laid over their host rock.
+func _build_feature_atlas(rng: RandomNumberGenerator) -> TileSetAtlasSource:
+	var img := Image.create(TILE * TYPE_COUNT, TILE * VARIANTS, false, Image.FORMAT_RGBA8)
 	for t in range(1, TYPE_COUNT):
 		if is_embedded(t):
 			for v in VARIANTS:
-				_paint_feature(over, t * TILE, v * TILE, t, rng)
-	feat_atlas.texture = ImageTexture.create_from_image(over)
-	feat_atlas.texture_region_size = Vector2i(TILE, TILE)
-	ts.add_source(feat_atlas, 1)
+				_paint_feature(img, t * TILE, v * TILE, t, rng)
+	var atlas := _atlas(img)
 	for t in range(1, TYPE_COUNT):
 		if is_embedded(t):
 			for v in VARIANTS:
-				feat_atlas.create_tile(Vector2i(t, v))
-	# Source 2: contact shadows for open cells, one per mask of solid neighbours
-	# (1 up, 2 right, 4 down, 8 left). Rock overhead casts the deepest shadow.
-	var shade := Image.create(TILE * 16, TILE, false, Image.FORMAT_RGBA8)
+				atlas.create_tile(Vector2i(t, v))
+	return atlas
+
+
+## Contact shadows for open cells, one per mask of solid neighbours. Rock
+## overhead casts the deepest shadow.
+func _build_shadow_atlas() -> TileSetAtlasSource:
+	var img := Image.create(TILE * MASKS, TILE, false, Image.FORMAT_RGBA8)
+	# Per side, in _DIRS order: how far the shadow reaches (px) and how dark it starts.
 	var depth: Array[float] = [13.0, 9.0, 7.0, 9.0]
 	var strength: Array[float] = [0.55, 0.38, 0.3, 0.38]
-	for mask in range(1, 16):
+	for mask in range(1, MASKS):
 		for y in TILE:
 			for x in TILE:
 				var dist: Array[float] = [
@@ -878,14 +939,11 @@ func _build_tileset() -> TileSet:
 						var f := 1.0 - dist[i] / depth[i]
 						a = maxf(a, f * f * strength[i])
 				if a > 0.0:
-					shade.set_pixel(mask * TILE + x, y, Color(0.0, 0.0, 0.02, a))
-	var shade_atlas := TileSetAtlasSource.new()
-	shade_atlas.texture = ImageTexture.create_from_image(shade)
-	shade_atlas.texture_region_size = Vector2i(TILE, TILE)
-	ts.add_source(shade_atlas, 2)
-	for mask in range(1, 16):
-		shade_atlas.create_tile(Vector2i(mask, 0))
-	return ts
+					img.set_pixel(mask * TILE + x, y, Color(0.0, 0.0, 0.02, a))
+	var atlas := _atlas(img)
+	for mask in range(1, MASKS):
+		atlas.create_tile(Vector2i(mask, 0))
+	return atlas
 
 
 ## Shades the sides of a tile that face open air: a dark outline, a lit lip on
@@ -1424,7 +1482,7 @@ func _draw_cavern(batch: TriBatch, wpx: float, top: float, rng: RandomNumberGene
 			Vector2(bx - w, 0),
 			Vector2(bx + lean, -hh),
 			Vector2(bx - w * 0.2, 0),
-			Color(col.r, col.g, col.b, col.a * 0.8)
+			Color(col, col.a * 0.8)
 		)
 	# Rock ceiling with stalactites.
 	var ceil_y := float(sky_limit * TILE)

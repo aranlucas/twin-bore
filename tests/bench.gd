@@ -217,7 +217,7 @@ func _stage_magma() -> void:
 
 func _stage_hollow() -> void:
 	game.core_recovered = true
-	game._load_level(1)
+	game.load_level(1)
 	game.card_t = 0.0
 	var c := Vector2i(20, 64)
 	_pocket(c, 4, 3)
@@ -231,7 +231,7 @@ func _stage_hollow() -> void:
 
 func _stage_warden() -> void:
 	game.magma_active = false
-	game.magma_y = 1.0e9
+	game.magma_y = Game.MAGMA_ASLEEP
 	var r := world.arena_rect
 	var floor_row := world.arena_floor
 	_put(p1, Vector2i(r.position.x + 9, floor_row - 1))
