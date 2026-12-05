@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  GODOT_VERSION: 4.7.2
+  GODOT_VERSION: 4.8-rc2
 
 jobs:
   test:
@@ -78,31 +78,31 @@ jobs:
 
   export:
     name: Export builds
-    # Runs on every PR and push so a broken preset shows up before a release,
-    # and attaches the builds to the GitHub Release when release-please cuts one.
+    # Runs on every PR and push so a broken preset shows up before a release.
     needs: [test, release-please]
     if: ${{ !cancelled() && needs.test.result == 'success' && needs.release-please.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: write
+    outputs:
+      artifact_id: ${{ steps.builds.outputs.artifact-id }}
     env:
       RELEASE_CREATED: ${{ needs.release-please.outputs.release_created }}
-      RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
       RELEASE_VERSION: ${{ needs.release-please.outputs.version }}
     steps:
-      # Build the tagged commit, which may be older than this push if an
-      # earlier run on main failed before release-please cut the release.
-      # Empty on PRs and ordinary pushes, so checkout uses the default ref.
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
 
       - name: Set up Godot
         uses: ./.github/actions/setup-godot
         with:
           version: ${{ env.GODOT_VERSION }}
           templates: true
+
+      # Use this run's setup action even when Release Please tags an older commit.
+      - name: Check out release tag
+        if: env.RELEASE_CREATED == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
 
       - name: Stamp version
         run: |
@@ -148,14 +148,29 @@ jobs:
           ls -lh dist
 
       - name: Upload workflow artifacts
+        id: builds
         uses: actions/upload-artifact@v7
         with:
           name: TwinBore-${{ env.LABEL }}
           path: dist/*
           if-no-files-found: error
 
-      - name: Attach builds to release
-        if: env.RELEASE_CREATED == 'true'
+  publish:
+    name: Attach builds to release
+    needs: [release-please, export]
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download packaged builds
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.export.outputs.artifact_id }}
+          path: dist
+
+      - name: Upload release assets
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE_TAG" dist/* --clobber
+          RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: gh release upload "$RELEASE_TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
