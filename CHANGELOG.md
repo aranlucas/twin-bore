@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/aranlucas/twin-bore/compare/v1.0.0...v1.1.0) (2026-12-05)
+
+
+### Features
+
+* update to Godot 4.8 RC 2 ([#12](https://github.com/aranlucas/twin-bore/issues/12)) ([df21fd9](https://github.com/aranlucas/twin-bore/commit/df21fd91226046fe12648222bd8794a02ef7d05b))
+
 ## 1.0.0 (2026-12-02)
 
 
