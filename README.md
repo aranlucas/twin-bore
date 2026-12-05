@@ -2,7 +2,7 @@
 
 # Twin Bore
 
-A two-player, same-keyboard co-op mining game made in Godot 4.7.
+A two-player, same-keyboard co-op mining game made in Godot 4.8.
 
 Drill down through a procedurally generated crust. Haul ore back up to the **DEPOT** pad, sell it into the shared team bank, then spend that money on rig upgrades. Fuel and hull are what keep you alive, and your partner is your safety net.
 
@@ -14,7 +14,7 @@ The run has three acts:
 
 ## Run
 
-1. Install [Godot 4.7](https://godotengine.org/download) (standard build, not .NET).
+1. Install the standard build of [Godot 4.8 RC 2](https://godotengine.org/download/archive/4.8-rc2/), the version used by CI. To export locally, install the matching export templates from the same page.
 2. Open `project.godot` in the editor and press **F5**, or run from a terminal:
 
    ```sh
@@ -27,6 +27,8 @@ Or download a build for Windows, Linux, macOS or the web from the [Releases](htt
 
 Releases are cut by [release-please](https://github.com/googleapis/release-please) from [Conventional Commits](https://www.conventionalcommits.org/) on `main` (`feat:` bumps the minor version, `fix:` the patch). It keeps a release PR open; merging it tags the version, and CI exports every platform from `export_presets.cfg` and attaches the builds to that GitHub Release. Every PR also runs the exports and uploads them as workflow artifacts.
 
+Under **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests** so Release Please can open the release PR. The CI workflow grants write access to the Release Please job and the job that attaches builds to a release.
+
 ## Controls
 
 |            | Player 1 | Player 2 |
@@ -38,6 +40,8 @@ Releases are cut by [release-please](https://github.com/googleapis/release-pleas
 | Sync Burst | both players hold their assist key | |
 
 To drill sideways, drive into a wall. To drill down, hold down while standing still. `-` and `=` zoom both cameras out and in. Esc saves and quits.
+
+Each player's on-screen control hints resize and wrap to fit their half of the window.
 
 ## Playing together
 

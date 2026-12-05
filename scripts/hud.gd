@@ -37,6 +37,7 @@ var dark_mat: ShaderMaterial
 ## Glowing tiles in view, rescanned a few times a second. Shared with the
 ## Overlay, which paints their coloured glow.
 var tile_lights: Array[World.Light] = []
+var _controls_hint: Label
 var _scan_t := 0.0
 ## Shapes for the current layer go into one triangle batch and text is queued,
 ## so the HUD costs a couple of draw calls instead of one per panel, bar and
@@ -64,6 +65,26 @@ func _ready() -> void:
 	dark_rect.material = dark_mat
 	add_child(dark_rect)
 
+	_controls_hint = Label.new()
+	_controls_hint.name = "ControlsHint"
+	_controls_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_controls_hint.text = (
+		"WASD move/dig   F blast/shop/lift   G pass/ping (hold: recall)"
+		if rig.prefix == "p1_"
+		else "Arrows move/dig   / blast/shop/lift   . pass/ping (hold: recall)"
+	)
+	_controls_hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
+	_controls_hint.resize_font_to_fit = true
+	_controls_hint.maximum_font_size = 12
+	_controls_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_controls_hint.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	add_child(_controls_hint)
+	_controls_hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_controls_hint.offset_left = 14
+	_controls_hint.offset_right = -14
+	_controls_hint.offset_top = -44
+	_controls_hint.offset_bottom = -10
+
 
 func _process(dt: float) -> void:
 	if rig == null:
@@ -73,6 +94,7 @@ func _process(dt: float) -> void:
 		_scan_t = 0.12
 		_scan_lights()
 	_update_darkness()
+	_controls_hint.visible = not game.awaiting_choice and not game.show_end and game.fade() <= 0.0
 	queue_redraw()
 
 
@@ -150,12 +172,6 @@ func _draw() -> void:
 		_center_text(sz.y * 0.445, rig.msg, 17, Color(1, 1, 1, a))
 	_draw_card(sz)
 	_draw_intro(sz)
-	var help := (
-		"WASD move/dig   F blast/shop/lift   G pass/ping (hold: recall)"
-		if rig.prefix == "p1_"
-		else "Arrows move/dig   / blast/shop/lift   . pass/ping (hold: recall)"
-	)
-	_text(Vector2(14, sz.y - 14), help, 12, Color(1, 1, 1, 0.55))
 	_draw_alerts(sz)
 
 	if game.show_end:
