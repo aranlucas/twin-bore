@@ -1,3 +1,5 @@
+# gdlint: disable=max-file-lines
+# These checks play through one continuous run, from spawn to the Warden.
 extends SceneTree
 ## Headless gameplay test, driven through the real input actions:
 ##   godot --headless --path . --script res://tests/smoke_test.gd
@@ -87,6 +89,7 @@ func _run() -> void:
 	check(p1.on_floor and p2.on_floor, "both rigs land on the surface")
 
 	# Every part leaves the run where the next one picks it up, so their order matters.
+	await _test_seams()
 	await _test_interpolation()
 	await _test_core_loop()
 	await _test_drill_feedback()
@@ -108,8 +111,105 @@ func _run() -> void:
 	await _test_warden()
 
 	SaveGame.erase(SAVE_PATH)
+	# Let the audio mixer release the last playback before the test exits.
+	game.queue_free()
+	await create_timer(0.15).timeout
 	print("DONE  failures=%d" % failures)
 	quit(1 if failures > 0 else 0)
+
+
+## Bore through depth using both sets of controls, then reload both save formats.
+func _test_seams() -> void:
+	var before := SaveGame.snapshot(game)
+	var middle := game.seams[1]
+	var back := game.seams[2]
+	var pos := Vector2i(20, 8)
+	place(p1, pos)
+	place(p2, pos + Vector2i.RIGHT)
+	for slice: World in [middle, back]:
+		for x: int in [0, 1]:
+			var c := pos + Vector2i(x, 0)
+			slice.set_tile(c + Vector2i.UP, World.STONE)
+			slice.set_tile(c, World.AIR)
+			slice.set_tile(c + Vector2i.DOWN, World.STONE)
+	middle.set_tile(pos, World.BLUECAP)
+	await frames(6)
+	await tap("p1_far")
+	await frames(43)
+	check(
+		p1.world == middle and p1.cargo.has(World.BLUECAP) and middle.get_tile(pos) == World.AIR,
+		"drilling into the middle seam recovers its ore"
+	)
+	check(
+		p2.world == world and world.get_tile(pos) == World.AIR,
+		"the front tunnel and partner stay in place"
+	)
+	await tap("p1_far")
+	await tap("p2_far")
+	await frames(20)
+	check(
+		p1.world == back and p2.world == middle,
+		"the two players travel independently between seams"
+	)
+	var a := game.mine_views[0]
+	var b := game.mine_views[1]
+	check(
+		(
+			a.lens.is_current()
+			and b.lens.is_current()
+			and a.lens.position.z < b.lens.position.z
+			and a.get_world_3d() != b.get_world_3d()
+		),
+		"independent perspective cameras track both cutaways"
+	)
+	back.set_tile(pos + Vector2i.LEFT, World.RUSTITE)
+	middle.set_tile(pos + Vector2i.LEFT, World.SUNSTONE)
+	await tap("p1_action")
+	check(
+		(
+			back.get_tile(pos + Vector2i.LEFT) == World.AIR
+			and middle.get_tile(pos + Vector2i.LEFT) == World.SUNSTONE
+		),
+		"a blast stays in its seam"
+	)
+	var v := world.vaults[0]
+	check(
+		middle.get_tile(Vector2i(v.x0, v.y0)) == World.BEDROCK,
+		"the rear approach cannot bypass the twin vault"
+	)
+	var ledge := Vector2i(32, 12)
+	back.set_tile(ledge, World.BOULDER)
+	back.set_tile(ledge + Vector2i.DOWN, World.AIR)
+	check(game.save_now(), "a three-seam run saves")
+	SaveGame.restore(game, SaveGame.read(SAVE_PATH))
+	check(
+		(
+			p1.world == back
+			and p2.world == middle
+			and middle.get_tile(pos) == World.AIR
+			and back.get_tile(pos + Vector2i.LEFT) == World.AIR
+		),
+		"save restores both depths and the new tunnels"
+	)
+	check(
+		game.boulders.any(func(bd: Game.Boulder) -> bool: return bd.cell == ledge and bd.seam == 2),
+		"boulder resumes on the right seam"
+	)
+	await tap("p2_near")
+	await frames(16)
+	check(p2.world == world, "P2 returns to the front")
+	before["version"] = 1
+	before.erase("rear_grids")
+	before["boulders"] = []
+	for data: Dictionary in before["rigs"]:
+		data.erase("seam")
+	SaveGame.write(SAVE_PATH, before)
+	SaveGame.restore(game, SaveGame.read(SAVE_PATH))
+	await frames(8)
+	check(
+		p1.world == world and p2.world == world and p1.cargo.is_empty(),
+		"an original save loads on the front seam"
+	)
 
 
 ## Rigs move at 60 Hz but are drawn every frame, between their last two ticks.

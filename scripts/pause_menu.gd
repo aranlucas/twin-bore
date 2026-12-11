@@ -8,6 +8,7 @@ const ITEMS: Array[String] = ["Resume", "Restart (new map)", "Save and quit"]
 const CONTROLS: Array[Array] = [
 	["A/D move, S drill down", "Left/Right move, Down drill down"],
 	["W thrust", "Up thrust"],
+	["Q/E drill nearer / farther", "K/L drill nearer / farther"],
 	["F blast charge / shop / lift", "/ blast charge / shop / lift"],
 	["G pass cargo / ping", ". pass cargo / ping"],
 	["hold G: recall (Sync 5)", "hold .: recall (Sync 5)"],

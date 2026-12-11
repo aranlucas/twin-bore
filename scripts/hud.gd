@@ -70,22 +70,23 @@ func _ready() -> void:
 	_controls_hint.name = "ControlsHint"
 	_controls_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_controls_hint.text = (
-		"WASD move/dig   F blast/shop/lift   G pass/ping (hold: recall)   Esc pause"
+		"WASD move/dig   Q/E near/far   F blast/shop/lift   G pass/ping (hold: recall)   Esc pause"
 		if rig.prefix == "p1_"
-		else "Arrows move/dig   / blast/shop/lift   . pass/ping (hold: recall)   Esc pause"
+		else "Arrows move/dig   K/L near/far   / blast/shop/lift   . pass/ping (hold: recall)   Esc pause"
 	)
-	_controls_hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
+	_controls_hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.88))
 	_controls_hint.add_theme_font_override("font", font)
 	_controls_hint.resize_font_to_fit = true
 	_controls_hint.maximum_font_size = 12
 	_controls_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_controls_hint.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_controls_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_controls_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_controls_hint)
 	_controls_hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	_controls_hint.offset_left = 14
 	_controls_hint.offset_right = -14
-	_controls_hint.offset_top = -44
-	_controls_hint.offset_bottom = -10
+	_controls_hint.offset_top = -38
+	_controls_hint.offset_bottom = -4
 
 
 func _process(dt: float) -> void:
@@ -120,7 +121,7 @@ func _scan_lights() -> void:
 		ceili(half.x * 2.0) + 6,
 		ceili(half.y * 2.0) + 6
 	)
-	tile_lights = game.world.lights_in(rect, game.has_relic("lens"), MAX_LIGHTS - 5)
+	tile_lights = rig.world.lights_in(rect, game.has_relic("lens"), MAX_LIGHTS - 5)
 
 
 func _update_darkness() -> void:
@@ -134,11 +135,14 @@ func _update_darkness() -> void:
 	arr.append(Vector4(sp.x, sp.y, size.x * 0.4 * rig.lamp(), 1.0))
 	var p := rig.partner()
 	var pp := to_screen(p.visual_position())
-	arr.append(Vector4(pp.x, pp.y, 150.0 * p.lamp(), 0.9 if p.state != Rig.State.DOWNED else 0.5))
-	if game.world.level > 0:
+	if p.world == rig.world:
+		arr.append(
+			Vector4(pp.x, pp.y, 150.0 * p.lamp(), 0.9 if p.state != Rig.State.DOWNED else 0.5)
+		)
+	if game.world.level > 0 and rig.world == game.world:
 		var dp := to_screen(game.world.depot_rect().get_center() + Vector2(0, -40))
 		arr.append(Vector4(dp.x, dp.y, 330.0 * z, 0.85))  # the depot's floodlights
-	if game.warden != null:
+	if rig.world == game.world and game.warden != null:
 		var wp := to_screen(game.warden.visual_position())
 		arr.append(Vector4(wp.x, wp.y, (320.0 if game.warden.awake() else 150.0) * z, 0.9))
 	for l in tile_lights:
@@ -162,6 +166,8 @@ func _draw() -> void:
 	if rig == null:
 		return
 	var sz := size
+	if _controls_hint.visible:
+		_panel(Rect2(8, sz.y - 38, sz.x - 16, 34), .84)
 	_draw_locators(sz)
 	_draw_depth_map(sz)
 	_draw_gauges()
@@ -196,13 +202,19 @@ func _draw_prompt(sz: Vector2) -> void:
 	if rig.state == Rig.State.MENU:
 		_layer()
 		_draw_menu(sz)
+	elif rig.world != game.world and rig.position.y < 0 and rig.on_floor:
+		var key := "Q" if rig.prefix == "p1_" else "K"
+		_center_text(
+			sz.y - 70, "Hold [%s] to return to the front seam and depot" % key, 15, Color("ffde8a")
+		)
 	elif rig.at_depot and rig.state == Rig.State.NORMAL:
 		_center_text(
 			sz.y - 70, "DEPOT  -  press [%s] to shop" % rig.action_key, 16, Color("ffd166")
 		)
 	elif (
 		game.gate_open()
-		and absf(rig.position.x - game.gate.center().x) < 200.0
+		and rig.world == game.world
+		and absf(rig.position.x - game.gate_center().x) < 200.0
 		and rig.position.y < 0.0
 	):
 		_center_text(
@@ -273,15 +285,13 @@ func _draw_intro(sz: Vector2) -> void:
 	var a := clampf((12.0 - game.elapsed) / 2.0, 0.0, 1.0)
 	var y := sz.y * 0.64
 	_layer()
-	_panel(Rect2(sz.x * 0.5 - 230, y, 460, 108), a * 0.65)
+	_panel(Rect2(sz.x * 0.5 - 230, y, 460, 108), a * 0.82)
 	_center_text(y + 30, "TWIN BORE", 24, Color(1, 0.84, 0.4, a))
 	_center_text(y + 56, "Dig, haul ore to the DEPOT, upgrade your rig.", 14, Color(1, 1, 1, a))
 	_center_text(
 		y + 76, "Stay close to LINK up: teamwork levels up your Sync perks.", 14, Color(1, 1, 1, a)
 	)
-	_center_text(
-		y + 96, "Open the twin vaults. Bring home the Ancient Core.", 14, Color(1, 1, 1, a)
-	)
+	_center_text(y + 96, "Find vaults and the depot on the front seam.", 14, Color(1, 1, 1, a))
 
 
 ## The Sync Burst countdown or call to fire it, and how close the magma is.
@@ -339,7 +349,11 @@ func _draw_gauges() -> void:
 	_b.rect(Rect2(10, 18, 3, 126), rig.body_color)  # this player's colour down the edge
 	_text(Vector2(22, 34), rig.label, 20, rig.body_color.lightened(0.25))
 	_text(Vector2(62, 33), "Depth %d m" % game.depth_m(rig.position), 15, Color.WHITE)
-	if rig.position.y / World.TILE >= game.world.heat_row and not rig.heat_shield:
+	if (
+		rig.position.y / World.TILE >= game.world.heat_row
+		and not rig.heat_shield
+		and not rig.carrying_core
+	):
 		_text(
 			Vector2(190, 33),
 			"HOT",
@@ -381,11 +395,38 @@ func _draw_gauges() -> void:
 			gem
 		)
 		_b.line(gp + Vector2(-3, -1), gp + Vector2(0, -4), gem.lightened(0.6), 1.0)
+	_draw_seams()
 	if rig.carrying_core:
-		_text(Vector2(22, 120), "CARRYING THE CORE", 13, Color("ff9e00"))
+		_text(Vector2(180, 33), "CORE", 13, Color("ff9e00"))
 	_text(Vector2(22, 140), "Charges: %d" % rig.charges, 14, Color("e0e1dd"))
 	if rig.recall_cd > 0.0:
 		_text(Vector2(118, 140), "recall %ds" % ceili(rig.recall_cd), 12, Color("c77dff"))
+
+
+## Show both rigs' depth and the material directly in front of or behind us.
+func _draw_seams() -> void:
+	var near := "Q" if rig.prefix == "p1_" else "K"
+	var far := "E" if rig.prefix == "p1_" else "L"
+	var cell := rig.world.cell_of(rig.position)
+	for slice in game.seams:
+		var x := 24.0 + slice.seam * 72.0
+		var active := slice == rig.world
+		var color := rig.body_color if active else Color("8390a2")
+		var label := World.SEAM_NAMES[slice.seam].to_upper()
+		if not active and absi(slice.seam - rig.world.seam) == 1:
+			var key := near if slice.seam < rig.world.seam else far
+			var t := slice.get_tile(cell)
+			if t == World.AIR:
+				label = key + "  OPEN"
+			else:
+				label = key + "  " + World.NAMES[t].left(7)
+				if slice.is_ore(t):
+					color = World.GEM_COLOR[t]
+				elif t in [World.MAGMA, World.GAS, World.BOULDER, World.BEDROCK]:
+					color = Color("ff796b")
+		_text(Vector2(x, 120), label, 11, color.lightened(.18))
+		if rig.partner().world == slice:
+			_b.rect(Rect2(x, 123, 56, 2), rig.partner().body_color)
 
 
 ## The shared panel: bank, Sync level and charge, the depot order, what each
@@ -648,16 +689,23 @@ func _draw_locators(sz: Vector2) -> void:
 	var p := rig.partner()
 	var downed := p.state == Rig.State.DOWNED
 	var txt := (
-		"%s %dm"
-		% [p.label, int(rig.position.distance_to(p.position) / World.TILE * World.METERS_PER_TILE)]
+		"%s %dm" % [p.label, int(rig.distance_to_rig(p) / World.TILE * World.METERS_PER_TILE)]
 	)
 	if downed:
 		txt = "%s DOWN %ds" % [p.label, ceili(p.down_timer)]
+	if rig.world != p.world:
+		var view := game.mine_views[game.rigs.find(rig)]
+		var pt := to_screen(view.marker_position(p))
+		var col := Color("ff595e") if downed else p.body_color
+		var caption := "%s · %s" % [p.label, World.SEAM_NAMES[p.world.seam]]
+		if p.world.seam < rig.world.seam:
+			_b.arc(pt, 12, 0, TAU, 16, col, 2)
+		_text_c(Rect2(pt + Vector2(-55, -32), Vector2(110, 18)), caption, 13, col.lightened(.25))
 	_edge_marker(sz, p.visual_position(), Color("ff595e") if downed else p.body_color, txt, downed)
 	if game.pings.has(p.label):
 		_edge_marker(sz, game.pings[p.label].pos, Color("c77dff"), "ping", true)
 	if game.gate_open():
-		_edge_marker(sz, game.gate.center() + Vector2(0, -60), Color("e0aaff"), "GATE", false)
+		_edge_marker(sz, game.gate_center() + Vector2(0, -60), Color("e0aaff"), "GATE", false)
 
 
 func _edge_marker(sz: Vector2, world_pos: Vector2, col: Color, txt: String, blink: bool) -> void:
@@ -727,7 +775,7 @@ func _draw_menu(sz: Vector2) -> void:
 
 
 ## A dark plate with clipped corners, a lit top edge and an optional border.
-func _panel(r: Rect2, alpha := 0.55, border := Color(1, 1, 1, 0.1)) -> void:
+func _panel(r: Rect2, alpha := 0.76, border := Color(1, 1, 1, 0.1)) -> void:
 	var k := minf(6.0, minf(r.size.x, r.size.y) / 3.0)
 	var a := r.position
 	var b := r.end

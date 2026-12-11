@@ -85,6 +85,7 @@ class Wave:
 
 func _ready() -> void:
 	z_index = 12
+	visibility_layer = 2
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR  # for the MSDF font
 	var rect := game.world.arena_rect
 	floor_y = float(game.world.arena_floor * World.TILE)
@@ -106,7 +107,7 @@ func awake() -> bool:
 func fighters() -> Array[Rig]:
 	var out: Array[Rig] = []
 	for r in game.rigs:
-		if r.state != Rig.State.DOWNED and game.world.in_arena(r.position):
+		if r.state != Rig.State.DOWNED and r.world.in_arena(r.position):
 			out.append(r)
 	return out
 
@@ -120,7 +121,7 @@ func wake() -> void:
 	_pick_switches()
 	game.show_card("THE WARDEN", "Both rigs: hold the two lit switches to break its shield.", 5.0)
 	game.shake(position, 10.0)
-	game.fx.ring(position, color(), 200.0)
+	game.world.fx.ring(position, color(), 200.0)
 
 
 ## Where this node is drawn this frame: between its last two physics ticks.
@@ -181,13 +182,15 @@ func _physics_process(dt: float) -> void:
 			die_t -= dt
 			if _rng.randf() < 0.35:
 				var p := position + Vector2(_rng.randf_range(-40, 40), _rng.randf_range(-40, 40))
-				game.fx.burst(p, Color("ffd166") if _rng.randf() < 0.5 else color(), 14, 260.0)
-				game.fx.ring(p, Color("fff3b0"), 40.0)
+				game.world.fx.burst(
+					p, Color("ffd166") if _rng.randf() < 0.5 else color(), 14, 260.0
+				)
+				game.world.fx.ring(p, Color("fff3b0"), 40.0)
 				game.shake(position, 9.0)
 			if die_t <= 0.0:
 				state = State.DEAD
 				position.y = floor_y - 20.0
-				game.fx.ring(position, Color.WHITE, 320.0)
+				game.world.fx.ring(position, Color.WHITE, 320.0)
 				game.shake(position, 18.0)
 				game.warden_defeated()
 	queue_redraw()
@@ -219,7 +222,7 @@ func _attacks(dt: float) -> void:
 			for dir: float in [-1.0, 1.0]:
 				waves.append(Wave.new(position.x, dir))
 			game.shake(position, 10.0)
-			game.fx.burst(Vector2(position.x, floor_y), color(), 24, 240.0)
+			game.world.fx.burst(Vector2(position.x, floor_y), color(), 24, 240.0)
 		return
 	attack_t -= dt
 	if attack_t > 0.0:
@@ -261,7 +264,7 @@ func _update_beams(dt: float) -> void:
 			for r in game.rigs:
 				if (
 					r.state != Rig.State.DOWNED
-					and game.world.in_arena(r.position)
+					and r.world.in_arena(r.position)
 					and absf(r.position.x - b.x) < 18.0
 					and not b.hit.has(r)
 				):
@@ -281,6 +284,7 @@ func _update_waves(dt: float) -> void:
 		for r in game.rigs:
 			if (
 				r.state != Rig.State.DOWNED
+				and r.world == game.world
 				and r.position.y > floor_y - 30.0
 				and absf(r.position.x - w.x) < 16.0
 				and not w.hit.has(r)
@@ -300,7 +304,7 @@ func _bump() -> void:
 			bump_cd[r] = 1.0
 			r.damage(BUMP_DAMAGE, "The shield burns!")
 			r.velocity = (r.position - position).normalized() * 340.0
-			game.fx.burst(r.position, color(), 10, 180.0)
+			game.world.fx.burst(r.position, color(), 10, 180.0)
 
 
 func _check_switches(dt: float) -> void:
@@ -319,8 +323,8 @@ func stun() -> void:
 	beams.clear()
 	waves.clear()
 	slam_t = 0.0
-	game.fx.ring(position, color(), 160.0)
-	game.fx.burst(position, color(), 40, 300.0)
+	game.world.fx.ring(position, color(), 160.0)
+	game.world.fx.burst(position, color(), 40, 300.0)
 	game.shake(position, 12.0)
 	game.say_all("SHIELD DOWN! Ram it with your drills - blast charges hit hard.", 3.5)
 
@@ -331,7 +335,7 @@ func _ram(dt: float) -> void:
 			hp -= RAM_DPS * sqrt(r.drill_power()) * dt
 			r.ram_t = 0.15
 			if _rng.randf() < 0.5:
-				game.fx.burst(r.position.lerp(position, 0.5), Color("ffd166"), 2, 200.0)
+				game.world.fx.burst(r.position.lerp(position, 0.5), Color("ffd166"), 2, 200.0)
 			game.shake(position, 2.0)
 
 
@@ -340,15 +344,15 @@ func blast_hit(origin: Vector2, by: Rig) -> void:
 		return
 	if state == State.STUNNED:
 		hp -= BLAST_DAMAGE
-		game.fx.text(position + Vector2(0, -50), "-%d" % int(BLAST_DAMAGE), Color("ffd166"))
-		game.fx.burst(position, Color("ffd166"), 20, 260.0)
+		game.world.fx.text(position + Vector2(0, -50), "-%d" % int(BLAST_DAMAGE), Color("ffd166"))
+		game.world.fx.burst(position, Color("ffd166"), 20, 260.0)
 	elif state == State.SHIELDED:
 		by.say("The shield shrugs it off. Hold the lit switches first!", 2.5)
 
 
 func _next_phase() -> void:
 	phase += 1
-	game.fx.ring(position, Color.WHITE, 220.0)
+	game.world.fx.ring(position, Color.WHITE, 220.0)
 	game.shake(position, 14.0)
 	if phase >= PHASES:
 		state = State.DYING
@@ -371,7 +375,7 @@ func _reshield() -> void:
 	for r in fighters():
 		if r.position.distance_to(position) < 150.0:
 			r.velocity = (r.position - position).normalized() * 380.0 + Vector2(0, -160)
-	game.fx.ring(position, color(), 180.0)
+	game.world.fx.ring(position, color(), 180.0)
 
 
 func _pick_switches() -> void:
@@ -412,7 +416,6 @@ func _draw() -> void:
 	_draw_hall(col)
 
 	if state == State.DEAD:
-		_draw_body(Color("23232e"), Color("15151c"), col.darkened(0.7), false)
 		b.flush(get_canvas_item())
 		return
 	var jitter := Vector2.ZERO
@@ -422,17 +425,8 @@ func _draw() -> void:
 
 	if state == State.SHIELDED:
 		b.circle(Vector2.ZERO, RADIUS + 16.0, Color(col, 0.10))
-		for i in 3:
-			var a0 := anim * 1.4 + i * TAU / 3.0
-			b.arc(Vector2.ZERO, RADIUS + 16.0, a0, a0 + 1.5, 16, Color(col, 0.85), 3.0)
 		if slam_t > 0.0:
 			b.arc(Vector2.ZERO, RADIUS + 24.0, 0.3, PI - 0.3, 16, Color(1, 1, 1, 0.8), 4.0)
-
-	var shell := Color("3d405b")
-	var plate := Color("2b2d42")
-	if state == State.DYING and fmod(anim, 0.16) < 0.08:
-		shell = Color.WHITE
-	_draw_body(shell, plate, col, state != State.DORMANT)
 
 	if state == State.STUNNED:
 		b.arc(
@@ -507,49 +501,3 @@ func _draw_hall(col: Color) -> void:
 			Color(1, 1, 1, 0.9)
 		)
 	b.xform = Transform2D.IDENTITY
-
-
-func _draw_body(shell: Color, plate: Color, col: Color, alive: bool) -> void:
-	var b := _batch
-	var pts := PackedVector2Array()
-	for i in 8:
-		pts.append(Vector2.from_angle(i * TAU / 8.0 + PI / 8.0) * RADIUS)
-	b.convex(pts, shell)
-	pts.append(pts[0])
-	b.polyline(pts, plate.darkened(0.4), 3.0)
-	# Rotating fins.
-	for i in 4:
-		var a := (anim * 0.8 if alive else 0.4) + i * TAU / 4.0
-		var d := Vector2.from_angle(a)
-		b.tri(
-			d * (RADIUS - 6.0) + d.orthogonal() * 7.0,
-			d * (RADIUS + 12.0),
-			d * (RADIUS - 6.0) - d.orthogonal() * 7.0,
-			plate
-		)
-	b.circle(Vector2.ZERO, 24.0, plate)
-	b.arc(Vector2.ZERO, 24.0, 0, TAU, 24, col.darkened(0.3), 2.0)
-	# The eye follows the nearest rig.
-	if alive and state != State.STUNNED:
-		var look := Vector2.DOWN
-		var best := INF
-		for r in game.rigs:
-			var d := r.position.distance_to(position)
-			if d < best:
-				best = d
-				look = (r.position - position).normalized()
-		b.circle(Vector2.ZERO, 14.0, Color("f8f9fa"))
-		b.circle(look * 6.0, 7.0, col)
-		b.circle(look * 7.0, 3.0, Color("0b0a0f"))
-	elif alive:
-		b.circle(Vector2.ZERO, 14.0, Color("6c757d") if fmod(anim, 0.3) < 0.15 else Color("adb5bd"))
-		b.line(Vector2(-8, -8), Vector2(8, 8), Color("212529"), 3.0)
-		b.line(Vector2(-8, 8), Vector2(8, -8), Color("212529"), 3.0)
-	else:
-		b.line(Vector2(-12, 0), Vector2(12, 0), col.darkened(0.2), 3.0)
-	# One pip per shield still standing.
-	for i in PHASES:
-		var p := Vector2(-14.0 + i * 14.0, RADIUS - 9.0)
-		b.circle(p, 4.0, plate.darkened(0.5))
-		if alive and i >= phase:
-			b.circle(p, 2.8, PHASE_COLOR[i])

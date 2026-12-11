@@ -2,7 +2,7 @@
 
 # Twin Bore
 
-A two-player, same-keyboard co-op mining game made in Godot 4.8.
+A two-player, same-keyboard 3D co-op mining game made in Godot 4.8. Each player has a perspective cutaway camera and can drill independently across three seams.
 
 Drill down through a procedurally generated crust. Haul ore back up to the **DEPOT** pad, sell it into the shared team bank, then spend that money on rig upgrades. Fuel and hull are what keep you alive, and your partner is your safety net.
 
@@ -34,6 +34,7 @@ Under **Settings → Actions → General → Workflow permissions**, enable **Al
 |            | Player 1 | Player 2 |
 |------------|----------|----------|
 | Move / dig | `A` `D`, `S` to drill down | `←` `→`, `↓` to drill down |
+| Bore nearer / farther | `Q` / `E` | `K` / `L` or numpad `4` / `6` |
 | Thrust up  | `W` | `↑` |
 | Blast charge / shop / ride a lift | `F` or `Space` | `/`, `Enter` or numpad `0` |
 | Assist: pass cargo / ping (hold: recall) | `G` | `.` or numpad `1` |
@@ -41,7 +42,9 @@ Under **Settings → Actions → General → Workflow permissions**, enable **Al
 
 To drill sideways, drive into a wall. To drill down, hold down while standing still. `-` and `=` zoom both cameras out and in. Esc (or `P`) pauses and shows the controls; from there you can resume, restart on a new map, or save and quit.
 
-Each player's on-screen control hints resize and wrap to fit their half of the window.
+To change seams, stop steering sideways and tap the nearer or farther key while grounded or above the surface. Hold it to keep going. The rig drives through open space or drills through the adjoining rock, collecting ore and triggering hazards. The three positions beneath Cargo represent Front, Middle and Back. Your colour shows your seam, your partner's underline shows theirs, and adjacent positions show the key and material ahead.
+
+The depot, vaults, lifts, Gate and Warden are on the **front seam**. The original controls still work for an entire run there. The two deeper seams give you extra routes and veins. Blasts, boulders and collapses stay on their own seam. Link, hand-off and rescue distances include separation between seams. Rising magma floods all three.
 
 ## Playing together
 
@@ -83,12 +86,14 @@ Each player's on-screen control hints resize and wrap to fit their half of the w
 
 The run saves itself every 30 seconds, and again when you press Esc, close the window or switch away from it, so you can stop a long run and pick it up another day. Next time you launch, the game asks whether to continue: press either action key to carry on, or `N` to start a new run (which deletes the save). There is one save, shared by both players, and beating the Warden clears it.
 
+Original single-seam saves load on the front seam. The next save includes all three grids and requires this version of the game.
+
 Continuing puts both rigs back exactly where they were, with their fuel, hull, cargo and upgrades, and the tunnels as you dug them. Anything in the middle of happening falls back to a safe state: a Core being hauled sinks back into its vault and the magma drains away, a rig halfway through a tile starts that tile again, a falling boulder is back on its perch, and the Warden is asleep on the shield you'd reached.
 
 ## Progression
 
 - **Depth unlocks the shop:** Mk2 parts are always for sale. Mk3 unlocks at 200 m, Mk4 at 600 m, Mk5 at 1,000 m and Mk6 at 1,560 m, which is 120 m into the Hollow (the team's deepest point counts, and the Hollow's depth carries on from the Crust's). Upgrades cover the drill, fuel tank, cargo bay, hull, thrusters and lamp.
-- **Every upgrade changes the rig:** each part wears the colour of its level (steel, bronze, gold, cyan, violet, white) and changes shape as it levels up. The drill grows longer with finer flutes, then gains cutter teeth and a glowing tip. The fuel tank gets taller, then gains a second strap, a sight glass and a reserve canister. The hopper behind the cab gets taller and shows the ore you're carrying. Hull plating adds a riveted belt, an armoured cab, a side panel, a track skirt and a glowing trim. The thruster nozzles flare wider and their flames burn from orange to yellow to blue. The lamp gains a roof spotlight and then a light bar, and its beam gets longer and whiter.
+- **Every upgrade changes the rig.** Each part has a distinct model at each tier, from steel to bronze, gold, cyan, violet and white. Look for the longer drill, reinforced tracks, larger tank, taller hopper, wider nozzles and brighter lamps.
 - **Each layer adds a new hazard:**
   - **Boulders** can't be drilled. Use blast charges, but they also hurt your partner if they're close. Dig out the tile under a boulder and it wobbles, then **falls**: it crushes a rig below it, or lands and blocks the tunnel.
   - **Magma** burns your hull when you drill into it.
@@ -106,19 +111,27 @@ Continuing puts both rigs back exactly where they were, with their fuel, hull, c
 | File | What it does |
 |------|--------------|
 | `scripts/game.gd` | Split screen setup, input, team bank, Sync levels, charge and burst, shop, orders, vaults, relics, lifts, falling boulders, rising magma, the Gate and level change, explosions, end-of-run stats |
-| `scripts/world.gd` | Level definitions and terrain generation for the Crust and the Hollow, vaults and the Warden's hall, tile data, the procedurally painted tileset with shaded edges, backdrops |
+| `scripts/world.gd` | Level definitions and terrain generation for the Crust and the Hollow, vaults and the Warden's hall, tile data and seam generation |
 | `scripts/rig.gd` | Player rig: grid collision, drilling, fuel, hull and heat, ice and crumbling rock, downed and rescue, assist key, depot menu |
 | `scripts/warden.gd` | The final boss: shield switches, beams, shockwaves, stun and phases |
-| `scripts/overlay.gd` | Link tether, pings, switch beacons, lift pads, falling boulders, magma and coloured glow (drawn in the world, so both screens see them) |
+| `scripts/overlay.gd` | Per-seam tether, pings, switch beacons, lift markers, boulder warnings and glow |
 | `scripts/hud.gd` | Per-player gauges, lamp-lit darkness shader, team panel, depth map, partner and ping locators, shop UI, Warden health bar, title cards, end screen |
 | `scripts/save_game.gd` | Saving and continuing a run: the snapshot (with anything mid-flight settled), the save file, and putting a run back |
-| `scripts/gate.gd`, `scripts/fx.gd`, `scripts/depot.gd` | The Gate, particles (debris, chunks, sparks, glints), tile-break flashes and shock rings, depot building |
+| `scripts/mine_view.gd` | Per-player 3D camera, light, terrain cutaway, animated rigs, scenery, Gate and Warden |
+| `scripts/mine_batch.gd`, `scripts/mine.gdshader` | MultiMesh batches and vertex paint for the Blender models |
+| `scripts/fx.gd` | Particles, tile-break flashes and shock rings |
 | `scripts/sfx.gd` | Synthesized sound effects and per-player panned audio buses |
 | `scripts/pause_menu.gd` | Pause menu (Resume / Restart / Save and quit) and controls reference |
 | `scripts/tri_batch.gd` | Batches untextured shapes into one triangle list per `_draw()`, so each layer costs one draw call instead of one per circle, arc or polygon |
 | `scripts/screenshot.gd` | Screenshot mode: stages a named scene and saves the window as a PNG (see Tests) |
 
-All art is drawn in code and every sound is synthesized at startup, so the project has no image or audio assets apart from the icon. Player 1's sounds pan left and Player 2's pan right.
+### Blender assets
+
+Open `art/Twin Bore.blend` in Blender to inspect the six assembled upgrade tiers. Enable the **MineKit** collection in the Outliner for the full mesh library. The previews share their mesh data with the kit. Godot ignores the art folder, so editing the Blender scene alone will not change the game.
+
+The game loads 98 named meshes from `assets/mine.glb`. The library was created with Blender MCP. Godot imports the GLB directly, so players and CI do not need Blender. The UI, markers and particles are drawn on the canvas. Audio is synthesized at startup, with each rig panned to its player's side.
+
+To rebuild the library in a fresh Blender 5.2 session, run `tools/build_mine.py` through Blender MCP with `import runpy; runpy.run_path("/absolute/path/to/tools/build_mine.py")`, or run `blender --background --factory-startup --python tools/build_mine.py`. The script replaces the MineKit collection and exports the GLB. Mesh coordinates are local to each part's pivot. One unit is one tile. The Paint attribute stores colours, and the first UV coordinate marks luminous paint and sky. Reimport with `godot --headless --path . --import`.
 
 Coding agents get Godot and game-design reference skills from `.claude/skills/` (third-party, pinned by `skills-lock.json`; see the README there).
 
@@ -128,7 +141,7 @@ Coding agents get Godot and game-design reference skills from `.claude/skills/` 
 godot --headless --path . --script res://tests/smoke_test.gd
 ```
 
-The test runs 138 checks in about a minute, driving both players through the real input actions. It covers drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow, the tow fee and Guardian Link, the anchor bonus, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, drilling feedback (sound and shake), the pause menu, saving and continuing a run, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
+The test runs 149 checks in about a minute, driving both players through the real input actions. It covers movement across seams, independent camera tracking, legacy saves, drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow, the tow fee and Guardian Link, the anchor bonus, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, drilling feedback (sound and shake), the pause menu, saving and continuing a run, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
 
 To look at a scene without playing to it, run windowed with a staged screenshot:
 
@@ -136,7 +149,7 @@ To look at a scene without playing to it, run windowed with a staged screenshot:
 godot --path . --fixed-fps 60 -- --shot=/tmp/out.png --scene=boss
 ```
 
-`--fixed-fps 60` advances the game by exactly one sixtieth of a second per frame, so the staging doesn't depend on how fast the window renders. Scenes are `dig`, `pause`, `sync`, `surface`, `magma`, `gate`, `arrival`, `hollow`, `boss`, `stun` and `end`. `upgrades`, `upgrades-fly` and `upgrades-shaft` show both rigs close up (in the open, thrusting, or boxed into one tile) with every part at the levels given by `--tiers=A,B` (0 to 5, one per rig). To replay a particular world, pass `-- --seed=N` to the game or to the test.
+`--fixed-fps 60` advances the game by exactly one sixtieth of a second per frame, so the staging doesn't depend on how fast the window renders. Scenes are `dig`, `pause`, `sync`, `surface`, `seams`, `magma`, `gate`, `arrival`, `hollow`, `boss`, `stun` and `end`. `upgrades`, `upgrades-fly` and `upgrades-shaft` show both rigs close up (in the open, thrusting, or boxed into one tile) with every part at the levels given by `--tiers=A,B` (0 to 5, one per rig). To replay a particular world, pass `-- --seed=N` to the game or to the test.
 
 ## Performance
 
@@ -148,7 +161,7 @@ godot --path . --script res://tests/bench.gd -- --frames=600
 
 It stages six scenes (`surface`, `deep_dig`, `particles`, `magma`, `hollow`, `warden`) and prints the mean and 95th-percentile frame time, the time spent in physics, in `_process` and `_draw`, and in render submission, plus draw calls per frame. Add `--only=NAME` to run one scene, or `--hide=hud,dark,overlay,rigs,backdrop,tiles,fx` to see what a layer costs.
 
-Both viewports share one World2D, so everything in the world is drawn twice a frame. The drawing code keeps the draw-call count low:
+Both views share a simulation. Each viewport has its own World3D, with exposed terrain batched by mesh and rebuilt when its visible region or cells change. The shared 2D canvas filters markers and effects by seam.
 
 - Shapes go through `TriBatch` instead of `draw_circle`, `draw_arc` or `draw_polygon`, each of which is a draw call of its own.
 - Plain `draw_rect` and same-texture `draw_texture_rect` calls already batch, so particles and spores use those.

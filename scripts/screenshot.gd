@@ -2,7 +2,7 @@ class_name Screenshot
 extends RefCounted
 ## Screenshot mode: stages a scene, lets it settle and saves the window as a PNG.
 ##   godot --path . --fixed-fps 60 -- --shot=out.png [--scene=NAME] [--tiers=A,B]
-## Scenes: dig (default), pause (dig behind the pause menu), sync, surface,
+## Scenes: dig (default), pause (dig behind the pause menu), sync, surface, seams,
 ## magma, gate, arrival, hollow, boss, stun and end, and upgrades /
 ## upgrades-fly / upgrades-shaft: a close-up of both rigs (in the open,
 ## thrusting, or boxed into one tile with P2 drilling down), with every part
@@ -65,7 +65,9 @@ func tick() -> void:
 			game.pause_menu.toggle()  # pausing stops these ticks, so shoot this frame
 		await RenderingServer.frame_post_draw
 		game.get_viewport().get_texture().get_image().save_png(path)
-		game.get_tree().quit()
+		var tree := game.get_tree()
+		game.queue_free()
+		tree.create_timer(0.15).timeout.connect(tree.quit)
 
 
 func _stage() -> void:
@@ -78,6 +80,8 @@ func _stage() -> void:
 		_stage_pocket()
 		return
 	match scene:
+		"seams":
+			_stage_seams()
 		"surface":
 			_stage_surface()
 		"magma":
@@ -102,6 +106,21 @@ func _dig_room(c: Vector2i, half: int) -> void:
 	for dx in range(-half, half + 1):
 		game.world.set_tile(c + Vector2i(dx, 0), World.AIR)
 		game.world.set_tile(c + Vector2i(dx, -1), World.AIR)
+
+
+func _stage_seams() -> void:
+	var cell := Vector2i(20, 34)
+	for slice in game.seams:
+		var width := 4 - slice.seam
+		for x in range(-width, width + 1):
+			for y in range(-width, 1):
+				slice.set_tile(cell + Vector2i(x, y), World.AIR)
+			slice.set_tile(cell + Vector2i(x, 1), World.STONE)
+		slice.set_tile(cell + Vector2i(width + 1, 0), World.BLUECAP)
+		slice.set_tile(cell + Vector2i(-width - 1, 0), World.RUSTITE)
+	game.rigs[0].position = game.world.cell_center(cell + Vector2i.LEFT)
+	game.rigs[1].position = game.world.cell_center(cell + Vector2i.RIGHT)
+	game.rigs[1].world = game.seams[1]
 
 
 func _stage_surface() -> void:

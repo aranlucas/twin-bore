@@ -10,7 +10,7 @@ extends RefCounted
 ## anyway. The snapshot never touches the live game.
 
 const PATH := "user://savegame.dat"
-const VERSION := 1
+const VERSION := 2
 
 ## Every key a save must have, and its type. The arrays are positional:
 ## "contract" is [ore, need, have, reward], "stats" is [income, rescues, tows,
@@ -58,20 +58,23 @@ const RIG_SCHEMA: Dictionary[String, int] = {
 ## The run as plain data, with anything mid-flight settled.
 static func snapshot(g: Game) -> Dictionary:
 	var w := g.world
-	var grid := w.grid.duplicate()
+	var grids: Array[PackedByteArray] = []
+	for slice in g.seams:
+		grids.append(slice.grid.duplicate())
+	var grid := grids[0]
 	var rigs: Array[Dictionary] = []
 	for r in g.rigs:
 		if r.carrying_core and w.core_home.x >= 0:
 			# The same thing a tow does: the Core sinks home and the magma drains.
 			grid[w.core_home.y * World.W + w.core_home.x] = World.CORE
 		rigs.append(_rig_snapshot(r))
-	var boulders: Array[Vector2i] = []
+	var boulders: Array[Vector3i] = []
 	for b in g.boulders:
-		boulders.append(b.cell)
+		boulders.append(Vector3i(b.cell.x, b.cell.y, b.seam))
 		# One in mid-air goes back on its perch, to fall again after loading.
 		var i := b.cell.y * World.W + b.cell.x
-		if b.falling and grid[i] == World.AIR:
-			grid[i] = World.BOULDER
+		if b.falling and grids[b.seam][i] == World.AIR:
+			grids[b.seam][i] = World.BOULDER
 	var vaults: Array[Array] = []
 	for v in w.vaults:
 		vaults.append([v.open, v.seen])
@@ -94,6 +97,7 @@ static func snapshot(g: Game) -> Dictionary:
 		"contracts_done": g.contracts_done,
 		"stats": [st.income, st.rescues, st.tows, st.vaults, st.time],
 		"grid": grid,
+		"rear_grids": grids.slice(1),
 		"vaults": vaults,
 		"boulders": boulders,
 		"warden_phase": -1 if g.warden == null else mini(g.warden.phase, Warden.PHASES - 1),
@@ -105,6 +109,7 @@ static func snapshot(g: Game) -> Dictionary:
 ## before it started on it.
 static func _rig_snapshot(r: Rig) -> Dictionary:
 	return {
+		"seam": r.world.seam,
 		"pos": r.dig_from if r.state == Rig.State.DIGGING else r.position,
 		"facing": r.facing,
 		"levels": r.levels.duplicate(),
@@ -173,6 +178,12 @@ static func restore(g: Game, d: Dictionary) -> void:
 	g.level = d["level"]
 	var grid: PackedByteArray = d["grid"]
 	g.world.restore_grid(g.level_seed(g.level), g.level, grid)
+	g.generate_seams()
+	if d["version"] >= 2:
+		var rear: Array = d["rear_grids"]
+		for i in rear.size():
+			var saved_grid: PackedByteArray = rear[i]
+			g.seams[i + 1].grid = saved_grid.duplicate()
 	g.reset_level_state()
 	g.transition = 0.0
 	g.show_end = false
@@ -182,6 +193,8 @@ static func restore(g: Game, d: Dictionary) -> void:
 	var rigs: Array = d["rigs"]
 	for i in g.rigs.size():
 		var saved: Dictionary = rigs[i]
+		var seam: int = saved["seam"] if d["version"] >= 2 else 0
+		g.rigs[i].world = g.seams[seam]
 		_restore_rig(g.rigs[i], saved)
 	g.snap_cameras()
 	g.show_card("RUN RESUMED", summary(d), 4.0)
@@ -232,9 +245,17 @@ static func _restore_level(g: Game, d: Dictionary) -> void:
 		if w.get_tile(cell) != World.RELIC:
 			w.relics.erase(cell)
 	var boulders: Array = d["boulders"]
-	for cell: Vector2i in boulders:
-		if w.get_tile(cell) == World.BOULDER and w.get_tile(cell + Vector2i.DOWN) == World.AIR:
-			g.boulders.append(Game.Boulder.new(cell, w.cell_center(cell), Game.BOULDER_DELAY))
+	for key: Variant in boulders:
+		var seam: int = key.z if d["version"] >= 2 else 0
+		var x: int = key.x
+		var y: int = key.y
+		var cell := Vector2i(x, y)
+		var slice := g.seams[seam]
+		if (
+			slice.get_tile(cell) == World.BOULDER
+			and slice.get_tile(cell + Vector2i.DOWN) == World.AIR
+		):
+			g.boulders.append(Game.Boulder.new(cell, w.cell_center(cell), Game.BOULDER_DELAY, seam))
 	var phase: int = d["warden_phase"]
 	if g.warden != null and phase >= 0:
 		g.warden.phase = phase
@@ -276,7 +297,7 @@ static func _restore_rig(r: Rig, s: Dictionary) -> void:
 ## A save is only loaded if every value in it has the right type and is in
 ## range. Anything else reads as no save, rather than as half of one.
 static func _valid(d: Dictionary) -> bool:
-	if not _matches(d, SCHEMA) or d["version"] != VERSION:
+	if not _matches(d, SCHEMA) or d["version"] not in [1, VERSION]:
 		return false
 	var lvl: int = d["level"]
 	if lvl < 0 or lvl >= World.LEVELS.size():
@@ -302,21 +323,36 @@ static func _valid(d: Dictionary) -> bool:
 	for flags: Variant in vaults:
 		if not _all_of(flags, TYPE_BOOL, 2):
 			return false
-	if not _all_of(d["boulders"], TYPE_VECTOR2I, -1):
+	if d["version"] >= 2:
+		if not _all_of(d.get("rear_grids"), TYPE_PACKED_BYTE_ARRAY, World.SEAMS - 1):
+			return false
+		for rear: PackedByteArray in d["rear_grids"]:
+			if rear.size() != grid.size():
+				return false
+		if not _all_of(d["boulders"], TYPE_VECTOR3I, -1):
+			return false
+		for key: Vector3i in d["boulders"]:
+			if key.z < 0 or key.z >= World.SEAMS:
+				return false
+	elif not _all_of(d["boulders"], TYPE_VECTOR2I, -1):
 		return false
 	var rigs: Array = d["rigs"]
 	if rigs.size() != 2:
 		return false
+	var version: int = d["version"]
 	for r: Variant in rigs:
-		if not _valid_rig(r):
+		if not _valid_rig(r, version):
 			return false
 	return true
 
 
-static func _valid_rig(r: Variant) -> bool:
+static func _valid_rig(r: Variant, version: int) -> bool:
 	if typeof(r) != TYPE_DICTIONARY:
 		return false
 	var rd: Dictionary = r
+	if version >= 2:
+		if typeof(rd.get("seam")) != TYPE_INT or rd["seam"] < 0 or rd["seam"] >= World.SEAMS:
+			return false
 	if not _matches(rd, RIG_SCHEMA) or not _all_of(rd["cargo"], TYPE_INT, -1):
 		return false
 	var cargo: Array = rd["cargo"]

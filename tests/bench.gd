@@ -73,18 +73,20 @@ func _run() -> void:
 					hd.dark_rect.visible = false
 					hd.set_process(false)
 			"overlay":
-				game.overlay.visible = false
+				for slice in game.seams:
+					slice.overlay.visible = false
 			"rigs":
 				for r in game.rigs:
 					r.visible = false
 			"backdrop":
-				world.backdrop.visible = false
+				for view in game.mine_views:
+					view.scenery.visible = false
 			"tiles":
-				world.tilemap.visible = false
-				world.features.visible = false
-				world.shadows.visible = false
+				for view in game.mine_views:
+					view.terrain.visible = false
 			"fx":
-				game.fx.visible = false
+				for slice in game.seams:
+					slice.fx.visible = false
 	print("scenario      mean_ms  p95_ms  physics  process  render  draw_calls")
 	await _scenario("surface", _stage_surface, Callable())
 	await _scenario("deep_dig", _stage_deep, _tick_dig)
@@ -196,10 +198,10 @@ func _tick_dig(_i: int) -> void:
 
 func _tick_particles(i: int) -> void:
 	if i % 4 == 0:
-		game.fx.burst(p1.position + Vector2(0, -60), Color("ffb703"), 60, 260.0)
-		game.fx.burst(p2.position + Vector2(0, -60), Color("fb5607"), 60, 260.0)
-		game.fx.ring(p1.position, Color("ffd166"), 64.0)
-		game.fx.text(p2.position + Vector2(0, -30), "+%d" % i, Color("ffd166"))
+		world.fx.burst(p1.position + Vector2(0, -60), Color("ffb703"), 60, 260.0)
+		world.fx.burst(p2.position + Vector2(0, -60), Color("fb5607"), 60, 260.0)
+		world.fx.ring(p1.position, Color("ffd166"), 64.0)
+		world.fx.text(p2.position + Vector2(0, -30), "+%d" % i, Color("ffd166"))
 
 
 func _stage_magma() -> void:
