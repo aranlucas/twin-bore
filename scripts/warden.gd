@@ -85,6 +85,7 @@ class Wave:
 
 func _ready() -> void:
 	z_index = 12
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR  # for the MSDF font
 	var rect := game.world.arena_rect
 	floor_y = float(game.world.arena_floor * World.TILE)
 	left_x = float(rect.position.x * World.TILE)
@@ -446,7 +447,7 @@ func _draw() -> void:
 		b.flush(get_canvas_item())
 		draw_set_transform(jitter)
 		draw_string(
-			ThemeDB.fallback_font,
+			Game.ui_font(),
 			Vector2(-60, -RADIUS - 20),
 			"RAM IT!",
 			HORIZONTAL_ALIGNMENT_CENTER,

@@ -39,7 +39,7 @@ Under **Settings → Actions → General → Workflow permissions**, enable **Al
 | Assist: pass cargo / ping (hold: recall) | `G` | `.` or numpad `1` |
 | Sync Burst | both players hold their assist key | |
 
-To drill sideways, drive into a wall. To drill down, hold down while standing still. `-` and `=` zoom both cameras out and in. Esc saves and quits.
+To drill sideways, drive into a wall. To drill down, hold down while standing still. `-` and `=` zoom both cameras out and in. Esc (or `P`) pauses and shows the controls; from there you can resume, restart on a new map, or save and quit.
 
 Each player's on-screen control hints resize and wrap to fit their half of the window.
 
@@ -112,11 +112,13 @@ Continuing puts both rigs back exactly where they were, with their fuel, hull, c
 | `scripts/overlay.gd` | Link tether, pings, switch beacons, lift pads, falling boulders, magma and coloured glow (drawn in the world, so both screens see them) |
 | `scripts/hud.gd` | Per-player gauges, lamp-lit darkness shader, team panel, depth map, partner and ping locators, shop UI, Warden health bar, title cards, end screen |
 | `scripts/save_game.gd` | Saving and continuing a run: the snapshot (with anything mid-flight settled), the save file, and putting a run back |
-| `scripts/gate.gd`, `scripts/fx.gd`, `scripts/depot.gd` | The Gate, particles and shock rings, depot building |
+| `scripts/gate.gd`, `scripts/fx.gd`, `scripts/depot.gd` | The Gate, particles (debris, chunks, sparks, glints), tile-break flashes and shock rings, depot building |
+| `scripts/sfx.gd` | Synthesized sound effects and per-player panned audio buses |
+| `scripts/pause_menu.gd` | Pause menu (Resume / Restart / Save and quit) and controls reference |
 | `scripts/tri_batch.gd` | Batches untextured shapes into one triangle list per `_draw()`, so each layer costs one draw call instead of one per circle, arc or polygon |
 | `scripts/screenshot.gd` | Screenshot mode: stages a named scene and saves the window as a PNG (see Tests) |
 
-All art is drawn in code, so the project has no image assets apart from the icon.
+All art is drawn in code and every sound is synthesized at startup, so the project has no image or audio assets apart from the icon. Player 1's sounds pan left and Player 2's pan right.
 
 Coding agents get Godot and game-design reference skills from `.claude/skills/` (third-party, pinned by `skills-lock.json`; see the README there).
 
@@ -126,7 +128,7 @@ Coding agents get Godot and game-design reference skills from `.claude/skills/` 
 godot --headless --path . --script res://tests/smoke_test.gd
 ```
 
-The test runs 132 checks in about a minute, driving both players through the real input actions. It covers drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow, the tow fee and Guardian Link, the anchor bonus, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, saving and continuing a run, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
+The test runs 138 checks in about a minute, driving both players through the real input actions. It covers drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow, the tow fee and Guardian Link, the anchor bonus, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, drilling feedback (sound and shake), the pause menu, saving and continuing a run, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
 
 To look at a scene without playing to it, run windowed with a staged screenshot:
 
@@ -134,7 +136,7 @@ To look at a scene without playing to it, run windowed with a staged screenshot:
 godot --path . --fixed-fps 60 -- --shot=/tmp/out.png --scene=boss
 ```
 
-`--fixed-fps 60` advances the game by exactly one sixtieth of a second per frame, so the staging doesn't depend on how fast the window renders. Scenes are `dig`, `sync`, `surface`, `magma`, `gate`, `arrival`, `hollow`, `boss`, `stun` and `end`. `upgrades`, `upgrades-fly` and `upgrades-shaft` show both rigs close up (in the open, thrusting, or boxed into one tile) with every part at the levels given by `--tiers=A,B` (0 to 5, one per rig). To replay a particular world, pass `-- --seed=N` to the game or to the test.
+`--fixed-fps 60` advances the game by exactly one sixtieth of a second per frame, so the staging doesn't depend on how fast the window renders. Scenes are `dig`, `pause`, `sync`, `surface`, `magma`, `gate`, `arrival`, `hollow`, `boss`, `stun` and `end`. `upgrades`, `upgrades-fly` and `upgrades-shaft` show both rigs close up (in the open, thrusting, or boxed into one tile) with every part at the levels given by `--tiers=A,B` (0 to 5, one per rig). To replay a particular world, pass `-- --seed=N` to the game or to the test.
 
 ## Performance
 

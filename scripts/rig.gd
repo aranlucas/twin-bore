@@ -134,8 +134,10 @@ var recall_cd := 0.0
 var anim := 0.0  # seconds alive, for animation
 var msg := ""
 var msg_t := 0.0
+var drill_player: AudioStreamPlayer  # the drill's loop, on this player's bus
 var _boulder_hint_t := 0.0
 var _heat_hint_t := 0.0
+var _clank_t := 0.0  # cooldown on the clank of drilling at undiggable rock
 var _batch := TriBatch.new()
 
 ## Where this node stood at the start of the current physics tick. With
@@ -194,6 +196,12 @@ func say(text: String, secs := 2.5) -> void:
 
 func _ready() -> void:
 	z_index = 5
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR  # for the MSDF font
+	drill_player = AudioStreamPlayer.new()
+	drill_player.stream = game.sfx.drill
+	drill_player.bus = game.sfx.bus_for(label)
+	drill_player.volume_db = -10.0
+	add_child(drill_player)
 
 
 ## Where this node is drawn this frame: between its last two physics ticks.
@@ -220,9 +228,11 @@ func _physics_process(dt: float) -> void:
 	_boulder_hint_t = maxf(_boulder_hint_t - dt, 0.0)
 	_heat_hint_t = maxf(_heat_hint_t - dt, 0.0)
 	ram_t = maxf(ram_t - dt, 0.0)
+	_clank_t = maxf(_clank_t - dt, 0.0)
 	if game.frozen():
 		velocity = Vector2.ZERO
 		thrusting = false
+		_sync_drill_sound()
 		queue_redraw()
 		return
 	match state:
@@ -238,7 +248,18 @@ func _physics_process(dt: float) -> void:
 			_heat(dt)
 			if state == State.NORMAL:
 				_process_normal(dt)
+	_sync_drill_sound()
 	queue_redraw()
+
+
+## The drill loop plays while the rig is actually grinding through a tile.
+func _sync_drill_sound() -> void:
+	var drilling := state == State.DIGGING and not game.frozen()
+	if drilling != drill_player.playing:
+		if drilling:
+			drill_player.play()
+		else:
+			drill_player.stop()
 
 
 # --- movement ----------------------------------------------------------------
@@ -320,6 +341,8 @@ func _drive(ix: float, floor_t: int, dt: float) -> void:
 	_move_y(velocity.y * dt)
 	if on_floor and not was_floor and impact > SAFE_IMPACT:
 		game.fx.burst(position + Vector2(0, HALF_H), Color("8d99ae"), 8, 120.0)
+		game.shake_rig(self, minf((impact - SAFE_IMPACT) / 40.0, 9.0))
+		game.sfx.play("break", label, 0.55)
 		if not game.has_relic("gyro"):
 			damage((impact - SAFE_IMPACT) * 0.09, "Hard landing!")
 			if state != State.NORMAL:
@@ -470,6 +493,11 @@ func _try_dig(dir: Vector2i) -> void:
 	var target := world.cell_of(position) + dir
 	var t := world.get_tile(target)
 	if not world.is_diggable(t):
+		if t != World.AIR and _clank_t <= 0.0:
+			_clank_t = 0.45
+			game.sfx.play("clank", label, randf_range(0.9, 1.1), -6.0)
+			game.fx.spark(position + Vector2(dir) * 15.0, Vector2(dir), 4)
+			game.shake_rig(self, 1.5)
 		if t == World.BOULDER and _boulder_hint_t <= 0.0:
 			say("Boulder! Press %s to set a blast charge." % action_key)
 			_boulder_hint_t = 4.0
@@ -494,8 +522,16 @@ func _process_dig(dt: float) -> void:
 		return
 	var target := world.cell_center(dig_cell)
 	position = dig_from.lerp(target, clampf(dig_t, 0.0, 1.0))
-	if randf() < 0.5:
-		game.fx.burst(position + Vector2(dig_dir) * 16.0, World.BASE_COLOR[t], 1, 90.0)
+	var hard := world.hardness(t)
+	var contact := position + Vector2(dig_dir) * 15.0
+	if randf() < 0.6:
+		game.fx.burst(contact, World.BASE_COLOR[t], 1, 90.0)
+	if world.is_ore(t) and randf() < 0.3:
+		game.fx.sparkle(world.cell_center(dig_cell), World.GEM_COLOR[t])
+	if hard >= 2.5 and randf() < 0.4:
+		game.fx.spark(contact, Vector2(dig_dir))
+	game.shake_rig(self, 0.8 + hard * 0.4)
+	drill_player.pitch_scale = clampf(1.35 - hard * 0.12, 0.6, 1.4) + sin(anim * 31.0) * 0.03
 	if dig_t >= 1.0:
 		_finish_dig(t, target)
 
@@ -506,7 +542,7 @@ func _finish_dig(t: int, target: Vector2) -> void:
 	position = target
 	velocity = Vector2.ZERO
 	state = State.NORMAL
-	game.fx.burst(target, World.BASE_COLOR[t], 8, 140.0)
+	game.tile_broken(self, dig_cell, t)
 	game.note_dig(self, world.is_ore(t))
 	if world.is_ore(t):
 		if cargo.size() < cargo_cap():
@@ -518,6 +554,7 @@ func _finish_dig(t: int, target: Vector2) -> void:
 			)
 			if double:
 				cargo.append(t)
+			game.sfx.play("ore", label, randf_range(0.95, 1.08), -4.0)
 			game.fx.text(
 				target + Vector2(0, -20),
 				"+%s%s" % [World.NAMES[t], " x2" if double else ""],
@@ -1121,7 +1158,7 @@ func _draw_downed_markers() -> void:
 ## The player's name over the rig; a downed rig also counts down to its tow.
 func _draw_tag() -> void:
 	var downed := state == State.DOWNED
-	var font := ThemeDB.fallback_font
+	var font := Game.ui_font()
 	var tag := label if not downed else "%s  %ds" % [label, ceili(down_timer)]
 	draw_string(
 		font, Vector2(-29, -23), tag, HORIZONTAL_ALIGNMENT_CENTER, 60, 12, Color(0, 0, 0, 0.7)

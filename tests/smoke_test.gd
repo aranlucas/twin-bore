@@ -89,6 +89,8 @@ func _run() -> void:
 	# Every part leaves the run where the next one picks it up, so their order matters.
 	await _test_interpolation()
 	await _test_core_loop()
+	await _test_drill_feedback()
+	await _test_pause_menu()
 	await _test_assist_key()
 	await _test_perks()
 	await _test_sync_burst()
@@ -190,6 +192,49 @@ func _test_core_loop() -> void:
 	Input.action_release("p2_right")
 	check(p2.position.x > x0 + 15.0, "P2 drives with the arrow keys")
 	check(not game.linked, "rigs far apart are not linked")
+
+
+## The drill loop plays only while a tile is being drilled, and shakes that player's screen.
+func _test_drill_feedback() -> void:
+	place(p2, Vector2i(25, 34))
+	world.set_tile(Vector2i(25, 35), World.BASALT)
+	await frames(10)
+	Input.action_press("p2_down")
+	await frames(10)
+	check(
+		p2.state == Rig.State.DIGGING and p2.drill_player.playing,
+		"drill sound plays while drilling"
+	)
+	check(game.shake_amt[1] > 0.0, "drilling shakes that player's camera")
+	Input.action_release("p2_down")
+	for i in 240:
+		await physics_frame
+		if p2.state != Rig.State.DIGGING:
+			break
+	await frames(2)
+	check(not p2.drill_player.playing, "drill sound stops after the tile breaks")
+
+
+## Esc pauses behind a menu instead of quitting, and Resume picks the game back up.
+func _test_pause_menu() -> void:
+	var esc := InputEventKey.new()
+	esc.physical_keycode = KEY_ESCAPE
+	esc.pressed = true
+	Input.parse_input_event(esc)
+	await process_frame
+	await process_frame
+	check(paused and game.pause_menu.visible, "Esc pauses instead of quitting")
+	var pos_before := p2.position
+	var elapsed_before := game.elapsed
+	await physics_frame
+	await process_frame
+	check(
+		p2.position == pos_before and game.elapsed == elapsed_before,
+		"the game is frozen while paused"
+	)
+	game.pause_menu.toggle()
+	check(not paused and not game.pause_menu.visible, "Resume unpauses")
+	await frames(5)
 
 
 ## One key, three uses: hand over cargo, ping, and (held) recall.

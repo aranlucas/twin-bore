@@ -11,6 +11,7 @@ var _batch := TriBatch.new()
 
 func _ready() -> void:
 	z_index = 1
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR  # for the MSDF font
 	visibility_changed.connect(func() -> void: set_process(is_visible_in_tree()))
 
 
@@ -57,7 +58,7 @@ func _draw() -> void:
 	if not open:
 		b.flush(get_canvas_item())
 		draw_string(
-			ThemeDB.fallback_font,
+			Game.ui_font(),
 			c + Vector2(-90, -54),
 			"a dead gate",
 			HORIZONTAL_ALIGNMENT_CENTER,
