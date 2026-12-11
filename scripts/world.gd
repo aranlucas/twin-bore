@@ -1,10 +1,7 @@
-# gdlint: disable=max-file-lines
-# World keeps generation, queries and the procedural tile art together.
 class_name World
 extends Node2D
-## The diggable ground: a grid of tile types, rendered through a TileMapLayer
-## whose tileset is painted procedurally at startup. One World holds one level
-## at a time (the Crust, then the Hollow); generate() swaps levels in place.
+## One vertical slice of the mine. The front seam owns the shared objectives.
+## MineView renders visible cells from the three seams in each player's viewport.
 
 signal tile_cleared(c: Vector2i)
 
@@ -296,15 +293,12 @@ const LEVELS: Array[Dictionary] = [
 	},
 ]
 
-## Painted looks per tile type; a cell picks one by its position.
-const VARIANTS := 2
-## Edge masks: one bit per side (1 up, 2 right, 4 down, 8 left), in _DIRS order.
-const MASKS := 16
-# Atlas sources in the tileset built by _build_tileset().
-const SRC_ROCK := 0  # column = tile type, row = variant * MASKS + mask of sides open to air
-const SRC_FEATURE := 1  # ore, boulders, gas and crystals on a clear background
-const SRC_SHADOW := 2  # contact shadows, column = mask of solid neighbours
-const _DIRS: Array[Vector2i] = [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
+const SEAM_NAMES: Array[String] = ["Front", "Middle", "Back"]
+const SEAMS := 3
+var seam := 0
+var revision := 0
+var fx: Fx
+var overlay: Overlay
 
 var level := 0
 var h := 360
@@ -315,13 +309,6 @@ var grid := PackedByteArray()
 ## The plain stratum rock at each cell, whatever sits in it now. Ore, boulders,
 ## gas and crystals are drawn as features on top of this host rock.
 var host := PackedByteArray()
-var tilemap: TileMapLayer
-var features: TileMapLayer
-## Contact shadows on the back wall of open cells, where they meet rock.
-var shadows: TileMapLayer
-var backdrop: Node2D
-var scenery: Node2D
-var wall_tex: ImageTexture
 var vaults: Array[Vault] = []
 var core_home := Vector2i(-1, -1)
 ## cell → relic id, for RELIC tiles still in the ground
@@ -381,30 +368,6 @@ class Vault:
 		center = p_center
 		core = p_core
 		arena = p_arena
-
-
-func _init() -> void:
-	# The scenery above ground is its own canvas item, so it is culled once the
-	# cameras are underground instead of being submitted every frame.
-	scenery = Node2D.new()
-	scenery.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-	scenery.draw.connect(_draw_scenery)
-	add_child(scenery)
-	backdrop = Node2D.new()
-	backdrop.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-	backdrop.draw.connect(_draw_backdrop)
-	add_child(backdrop)
-	wall_tex = _build_wall_texture()
-	var ts := _build_tileset()
-	shadows = TileMapLayer.new()
-	shadows.tile_set = ts
-	add_child(shadows)
-	tilemap = TileMapLayer.new()
-	tilemap.tile_set = ts
-	add_child(tilemap)
-	features = TileMapLayer.new()
-	features.tile_set = ts
-	add_child(features)
 
 
 # --- queries -----------------------------------------------------------------
@@ -472,10 +435,6 @@ func ore_bands() -> Array:
 	return LEVELS[level]["ore_bands"]
 
 
-func level_name() -> String:
-	return LEVELS[level]["name"]
-
-
 func has_arena() -> bool:
 	return arena_floor >= 0
 
@@ -492,9 +451,7 @@ func set_tile(c: Vector2i, t: int) -> void:
 	if c.x < 0 or c.x >= W or c.y < 0 or c.y >= h:
 		return
 	grid[c.y * W + c.x] = t
-	_refresh(c)
-	for d in _DIRS:
-		_refresh(c + d)
+	revision += 1
 	if t == AIR:
 		tile_cleared.emit(c)
 
@@ -562,9 +519,21 @@ func generate(seed_val: int, lvl := 0) -> void:
 	for y in range(h - 2, h):
 		for x in W:
 			grid[y * W + x] = BEDROCK
-	_place_chambers(cfg, rng)
-	_clear_surface(cfg)
-	_refresh_all()
+	if seam == 0:
+		_place_chambers(cfg, rng)
+		_clear_surface(cfg)
+	revision += 1
+
+
+## Solid backing keeps players from tunnelling around a locked vault or the arena.
+func seal_chambers(front: World) -> void:
+	for v in front.vaults:
+		var rect := Rect2i(v.x0 - 1, v.y0 - 1, 5, 4)
+		if v.arena:
+			rect = front.arena_rect.grow(1)
+		for y in range(rect.position.y, rect.end.y):
+			for x in range(rect.position.x, rect.end.x):
+				grid[y * W + x] = BEDROCK
 
 
 ## Fills the grid with its rock layers, caves and boulders, and records the
@@ -693,18 +662,7 @@ func restore_grid(seed_val: int, lvl: int, saved: PackedByteArray) -> void:
 	generate(seed_val, lvl)
 	if saved.size() == grid.size():
 		grid = saved.duplicate()
-		_refresh_all()
-
-
-func _refresh_all() -> void:
-	tilemap.clear()
-	features.clear()
-	shadows.clear()
-	for y in h:
-		for x in W:
-			_refresh(Vector2i(x, y))
-	backdrop.queue_redraw()
-	scenery.queue_redraw()
+		revision += 1
 
 
 func _touches_air(x: int, y: int) -> bool:
@@ -827,683 +785,3 @@ func _vein(rng: RandomNumberGenerator, t: int, x: int, y: int, size: int) -> voi
 				y += 1
 			_:
 				y -= 1
-
-
-# --- tile rendering ------------------------------------------------------------
-
-
-## Redraws one cell from the grid: its rock, any feature set into it, or, for
-## an open cell, the shadow its solid neighbours cast.
-func _refresh(c: Vector2i) -> void:
-	if c.x < 0 or c.x >= W or c.y < 0 or c.y >= h:
-		return
-	var t: int = grid[c.y * W + c.x]
-	if t == AIR:
-		tilemap.erase_cell(c)
-		features.erase_cell(c)
-		var solid := 0
-		for i in 4:
-			if get_tile(c + _DIRS[i]) != AIR:
-				solid |= 1 << i
-		if solid == 0:
-			shadows.erase_cell(c)
-		else:
-			shadows.set_cell(c, SRC_SHADOW, Vector2i(solid, 0))
-		return
-	shadows.erase_cell(c)
-	var mask := 0
-	for i in 4:
-		if get_tile(c + _DIRS[i]) == AIR:
-			mask |= 1 << i
-	var variant := (c.x * 7 + c.y * 13 + (c.x * c.y) % 5) % VARIANTS
-	if is_embedded(t):
-		tilemap.set_cell(c, SRC_ROCK, Vector2i(host[c.y * W + c.x], variant * MASKS + mask))
-		features.set_cell(c, SRC_FEATURE, Vector2i(t, variant))
-	else:
-		tilemap.set_cell(c, SRC_ROCK, Vector2i(t, variant * MASKS + mask))
-		features.erase_cell(c)
-
-
-func _build_tileset() -> TileSet:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1234
-	var ts := TileSet.new()
-	ts.tile_size = Vector2i(TILE, TILE)
-	# The rock and feature painters share one rng, so their order matters.
-	ts.add_source(_build_rock_atlas(rng), SRC_ROCK)
-	ts.add_source(_build_feature_atlas(rng), SRC_FEATURE)
-	ts.add_source(_build_shadow_atlas(), SRC_SHADOW)
-	return ts
-
-
-func _atlas(img: Image) -> TileSetAtlasSource:
-	var atlas := TileSetAtlasSource.new()
-	atlas.texture = ImageTexture.create_from_image(img)
-	atlas.texture_region_size = Vector2i(TILE, TILE)
-	return atlas
-
-
-## Every tile type in each variant, shaded for each combination of open sides.
-func _build_rock_atlas(rng: RandomNumberGenerator) -> TileSetAtlasSource:
-	var bases := Image.create(TILE * TYPE_COUNT, TILE * VARIANTS, false, Image.FORMAT_RGBA8)
-	for t in range(1, TYPE_COUNT):
-		for v in VARIANTS:
-			_paint_tile(bases, t * TILE, v * TILE, t, rng)
-	var img := Image.create(TILE * TYPE_COUNT, TILE * MASKS * VARIANTS, false, Image.FORMAT_RGBA8)
-	for t in range(1, TYPE_COUNT):
-		for v in VARIANTS:
-			var src := Rect2i(t * TILE, v * TILE, TILE, TILE)
-			for mask in MASKS:
-				var dst := Vector2i(t * TILE, (v * MASKS + mask) * TILE)
-				img.blit_rect(bases, src, dst)
-				if mask != 0:
-					_paint_edges(img, dst.x, dst.y, t, mask)
-	var atlas := _atlas(img)
-	for t in range(1, TYPE_COUNT):
-		for row in MASKS * VARIANTS:
-			atlas.create_tile(Vector2i(t, row))
-	return atlas
-
-
-## Features with a clear background, laid over their host rock.
-func _build_feature_atlas(rng: RandomNumberGenerator) -> TileSetAtlasSource:
-	var img := Image.create(TILE * TYPE_COUNT, TILE * VARIANTS, false, Image.FORMAT_RGBA8)
-	for t in range(1, TYPE_COUNT):
-		if is_embedded(t):
-			for v in VARIANTS:
-				_paint_feature(img, t * TILE, v * TILE, t, rng)
-	var atlas := _atlas(img)
-	for t in range(1, TYPE_COUNT):
-		if is_embedded(t):
-			for v in VARIANTS:
-				atlas.create_tile(Vector2i(t, v))
-	return atlas
-
-
-## Contact shadows for open cells, one per mask of solid neighbours. Rock
-## overhead casts the deepest shadow.
-func _build_shadow_atlas() -> TileSetAtlasSource:
-	var img := Image.create(TILE * MASKS, TILE, false, Image.FORMAT_RGBA8)
-	# Per side, in _DIRS order: how far the shadow reaches (px) and how dark it starts.
-	var depth: Array[float] = [13.0, 9.0, 7.0, 9.0]
-	var strength: Array[float] = [0.55, 0.38, 0.3, 0.38]
-	for mask in range(1, MASKS):
-		for y in TILE:
-			for x in TILE:
-				var dist: Array[float] = [
-					float(y), float(TILE - 1 - x), float(TILE - 1 - y), float(x)
-				]
-				var a := 0.0
-				for i in 4:
-					if mask & (1 << i) != 0 and dist[i] < depth[i]:
-						var f := 1.0 - dist[i] / depth[i]
-						a = maxf(a, f * f * strength[i])
-				if a > 0.0:
-					img.set_pixel(mask * TILE + x, y, Color(0.0, 0.0, 0.02, a))
-	var atlas := _atlas(img)
-	for mask in range(1, MASKS):
-		atlas.create_tile(Vector2i(mask, 0))
-	return atlas
-
-
-## Shades the sides of a tile that face open air: a dark outline, a lit lip on
-## top, shadow underneath, and clipped corners so tunnels look carved.
-func _paint_edges(img: Image, ox: int, oy: int, t: int, mask: int) -> void:
-	var up := mask & 1 != 0
-	var right := mask & 2 != 0
-	var down := mask & 4 != 0
-	var left := mask & 8 != 0
-	var grassy := t == GRASS or t == MOSS
-	var outline := BASE_COLOR[t].darkened(0.62)
-	var n := TILE - 1
-	for i in TILE:
-		if up and not grassy:
-			_shade(img, ox + i, oy, outline, 1.0)
-			_tint(img, ox + i, oy + 1, 0.22)
-			_tint(img, ox + i, oy + 2, 0.10)
-		if down:
-			_shade(img, ox + i, oy + n, outline, 1.0)
-			_tint(img, ox + i, oy + n - 1, -0.30)
-			_tint(img, ox + i, oy + n - 2, -0.16)
-		if left:
-			_shade(img, ox, oy + i, outline, 1.0)
-			_tint(img, ox + 1, oy + i, 0.10)
-		if right:
-			_shade(img, ox + n, oy + i, outline, 1.0)
-			_tint(img, ox + n - 1, oy + i, -0.22)
-			_tint(img, ox + n - 2, oy + i, -0.10)
-	# Clipped corners where two open sides meet.
-	var clear := Color(0, 0, 0, 0)
-	for k in 3:
-		for j in 3 - k:
-			if up and left and not grassy:
-				img.set_pixel(ox + j, oy + k, outline if j + k == 2 else clear)
-			if up and right and not grassy:
-				img.set_pixel(ox + n - j, oy + k, outline if j + k == 2 else clear)
-			if down and left:
-				img.set_pixel(ox + j, oy + n - k, outline if j + k == 2 else clear)
-			if down and right:
-				img.set_pixel(ox + n - j, oy + n - k, outline if j + k == 2 else clear)
-
-
-func _shade(img: Image, x: int, y: int, c: Color, a: float) -> void:
-	var cur := img.get_pixel(x, y)
-	if cur.a > 0.0:
-		img.set_pixel(x, y, cur.lerp(c, a))
-
-
-func _tint(img: Image, x: int, y: int, amount: float) -> void:
-	var cur := img.get_pixel(x, y)
-	if cur.a > 0.0:
-		img.set_pixel(x, y, cur.lightened(amount) if amount > 0.0 else cur.darkened(-amount))
-
-
-## Soft blotch that wraps around the tile, so neighbours blend without seams.
-func _blob(img: Image, ox: int, oy: int, rng: RandomNumberGenerator, amount: float) -> void:
-	var bx := rng.randi_range(0, TILE - 1)
-	var by := rng.randi_range(0, TILE - 1)
-	var br := rng.randi_range(3, 6)
-	for dy in range(-br, br + 1):
-		for dx in range(-br, br + 1):
-			if dx * dx + dy * dy <= br * br:
-				_tint(img, ox + posmod(bx + dx, TILE), oy + posmod(by + dy, TILE), amount)
-
-
-func _line(img: Image, ox: int, oy: int, from: Vector2, to: Vector2, c: Color) -> void:
-	var steps := int(maxf(absf(to.x - from.x), absf(to.y - from.y))) + 1
-	for i in steps + 1:
-		var p := from.lerp(to, float(i) / steps)
-		img.set_pixel(ox + clampi(int(p.x), 0, TILE - 1), oy + clampi(int(p.y), 0, TILE - 1), c)
-
-
-# Pixel art works on whole pixels: integer division is intended in the painters below.
-@warning_ignore_start("integer_division")
-
-
-func _gem(img: Image, ox: int, oy: int, cx: int, cy: int, r: int, gem: Color) -> void:
-	var rim := gem.darkened(0.65)
-	for dy in range(-r - 1, r + 2):
-		for dx in range(-r - 1, r + 2):
-			var d := absi(dx) + absi(dy)
-			if d > r + 1:
-				continue
-			var x := ox + clampi(cx + dx, 0, TILE - 1)
-			var y := oy + clampi(cy + dy, 0, TILE - 1)
-			var g := gem
-			if d == r + 1:
-				g = rim
-			elif dx + dy < -r / 2:
-				g = gem.lightened(0.55)
-			elif dx + dy > r / 2:
-				g = gem.darkened(0.35)
-			img.set_pixel(x, y, g)
-	img.set_pixel(ox + clampi(cx - 1, 0, TILE - 1), oy + clampi(cy - 1, 0, TILE - 1), Color.WHITE)
-
-
-func _paint_tile(img: Image, ox: int, oy: int, t: int, rng: RandomNumberGenerator) -> void:
-	var base := BASE_COLOR[t]
-	for y in TILE:
-		for x in TILE:
-			var c := base.darkened(rng.randf() * 0.10)
-			if rng.randf() < 0.04:
-				c = base.lightened(0.10)
-			img.set_pixel(ox + x, oy + y, c)
-	for i in 4:
-		_blob(img, ox, oy, rng, 0.07 if i % 2 == 0 else -0.08)
-
-	match t:
-		GRASS, MOSS:
-			var blade := Color("5a8f3a") if t == GRASS else Color("2fbf9f")
-			var root := Color("3e6b28") if t == GRASS else Color("1b6f66")
-			for x in TILE:
-				var hh := 5 + rng.randi_range(0, 3)
-				for y in hh:
-					img.set_pixel(
-						ox + x, oy + y, blade.darkened(rng.randf() * 0.2) if y < hh - 1 else root
-					)
-				if t == MOSS and rng.randf() < 0.18:
-					img.set_pixel(ox + x, oy + 1, Color("b8fff0"))
-		DIRT, RUSTITE:
-			for i in 5:
-				var px := rng.randi_range(2, TILE - 4)
-				var py := rng.randi_range(2, TILE - 4)
-				img.set_pixel(ox + px, oy + py, base.lightened(0.22))
-				img.set_pixel(ox + px + 1, oy + py, base.lightened(0.14))
-				img.set_pixel(ox + px, oy + py + 1, base.darkened(0.3))
-				img.set_pixel(ox + px + 1, oy + py + 1, base.darkened(0.3))
-		CLAY, BLUECAP:
-			for i in 3:
-				var sy := 4 + i * 10 + rng.randi_range(-2, 2)
-				var ph := rng.randf() * TAU
-				for x in TILE:
-					var y := clampi(sy + roundi(sin(x * TAU / TILE + ph) * 1.6), 0, TILE - 1)
-					_tint(img, ox + x, oy + y, -0.16)
-					_tint(img, ox + x, oy + mini(y + 1, TILE - 1), 0.07)
-		STONE, SUNSTONE, GLIMMER, GAS:
-			for i in 2:
-				var p := Vector2(rng.randi_range(3, 28), rng.randi_range(3, 28))
-				for k in 9:
-					_tint(
-						img,
-						ox + clampi(int(p.x), 0, TILE - 1),
-						oy + clampi(int(p.y), 0, TILE - 1),
-						-0.28
-					)
-					p += (
-						Vector2(rng.randi_range(-1, 1), 1)
-						if i == 0
-						else Vector2(1, rng.randi_range(-1, 1))
-					)
-			for i in 6:
-				_tint(
-					img, ox + rng.randi_range(0, TILE - 1), oy + rng.randi_range(0, TILE - 1), 0.2
-				)
-		BASALT, VERDITE, HEARTCORE:
-			for i in 4:
-				var x := 3 + i * 8 + rng.randi_range(-1, 1)
-				for y in TILE:
-					if rng.randf() < 0.85:
-						_tint(img, ox + posmod(x + (1 if y % 11 > 6 else 0), TILE), oy + y, -0.22)
-			for i in 3:
-				img.set_pixel(
-					ox + rng.randi_range(1, TILE - 2),
-					oy + rng.randi_range(1, TILE - 2),
-					Color("7a2e1d")
-				)
-		SHALE, FROSTGLASS:
-			for i in 5:
-				var d := i * 7 + rng.randi_range(0, 2)
-				for x in TILE:
-					_tint(img, ox + x, oy + posmod(d + x / 3, TILE), -0.14)
-			for i in 4:
-				img.set_pixel(
-					ox + rng.randi_range(0, TILE - 1),
-					oy + rng.randi_range(0, TILE - 1),
-					Color("9fbdd0")
-				)
-		GEODE, STARMETAL, LUMEN:
-			for i in 7:
-				var px := rng.randi_range(2, TILE - 4)
-				var py := rng.randi_range(2, TILE - 4)
-				var glint := Color("8e7cc3") if i % 2 == 0 else Color("5ec4b6")
-				img.set_pixel(ox + px, oy + py, glint)
-				img.set_pixel(ox + px + 1, oy + py + 1, glint.darkened(0.4))
-				img.set_pixel(ox + px, oy + py + 1, glint.darkened(0.2))
-		OBSIDIAN, VOIDPEARL:
-			for i in 4:
-				var d := rng.randi_range(0, TILE - 1)
-				var ln := rng.randi_range(6, 14)
-				var sx := rng.randi_range(0, TILE - 1)
-				for k in ln:
-					_tint(
-						img,
-						ox + posmod(sx + k, TILE),
-						oy + posmod(d - k, TILE),
-						0.2 if i % 2 == 0 else 0.1
-					)
-		ICE:
-			for i in 5:
-				var sx := rng.randi_range(0, TILE - 1)
-				var sy := rng.randi_range(0, TILE - 1)
-				for k in rng.randi_range(5, 12):
-					img.set_pixel(
-						ox + posmod(sx + k, TILE), oy + posmod(sy - k, TILE), Color("e8fbff")
-					)
-			for i in 4:
-				_blob(img, ox, oy, rng, -0.05)
-		CRUMBLE:
-			var crack := base.darkened(0.55)
-			for i in 3:
-				var y := 5 + i * 10 + rng.randi_range(-2, 2)
-				_line(
-					img, ox, oy, Vector2(0, y), Vector2(TILE - 1, y + rng.randi_range(-3, 3)), crack
-				)
-			for i in 4:
-				var x := 3 + i * 8 + rng.randi_range(-2, 2)
-				var y0 := rng.randi_range(0, 20)
-				_line(
-					img, ox, oy, Vector2(x, y0), Vector2(x + rng.randi_range(-3, 3), y0 + 11), crack
-				)
-		BEDROCK:
-			for y in TILE:
-				for x in TILE:
-					if (x + y) % 7 == 0:
-						img.set_pixel(ox + x, oy + y, Color("2c2933"))
-		PLATE:
-			for y in TILE:
-				for x in TILE:
-					if y < 6:
-						img.set_pixel(
-							ox + x,
-							oy + y,
-							Color("ffc300") if ((x + y) / 4) % 2 == 0 else Color("1b1b1b")
-						)
-					elif y == 6 or y == 19:
-						img.set_pixel(ox + x, oy + y, Color("3b444b"))
-			for p: Vector2i in [
-				Vector2i(4, 10), Vector2i(27, 10), Vector2i(4, 27), Vector2i(27, 27)
-			]:
-				img.set_pixel(ox + p.x, oy + p.y, Color("c9d1d9"))
-				img.set_pixel(ox + p.x + 1, oy + p.y + 1, Color("2b2f33"))
-		MAGMA:
-			for y in TILE:
-				for x in TILE:
-					var n := sin(x * 0.55 + y * 0.3) + sin(y * 0.7 - x * 0.2) + rng.randf() * 0.6
-					if n > 1.1:
-						img.set_pixel(ox + x, oy + y, Color("ffd166"))
-					elif n > 0.5:
-						img.set_pixel(ox + x, oy + y, Color("f77f00"))
-					elif n < -1.0:
-						img.set_pixel(ox + x, oy + y, Color("5c1a0b"))
-		VAULT, RELIC:
-			for y in TILE:
-				for x in TILE:
-					if x % 16 == 0 or y % 16 == 0:
-						img.set_pixel(ox + x, oy + y, Color("1b1d2e"))
-					elif x % 16 == 1 or y % 16 == 1:
-						_tint(img, ox + x, oy + y, 0.12)
-			if t == VAULT:
-				for i in range(6, 26):
-					img.set_pixel(ox + i, oy + 16 + int(sin(i * 0.6) * 4.0), Color("72efdd"))
-					img.set_pixel(ox + i, oy + 17 + int(sin(i * 0.6) * 4.0), Color("2a9d8f"))
-		SWITCH, LIFT:
-			var lit := Color("72efdd") if t == SWITCH else Color("80ed99")
-			for y in TILE:
-				for x in TILE:
-					var d := Vector2(x - 15.5, y - 15.5).length()
-					if d < 9.0:
-						img.set_pixel(ox + x, oy + y, lit.darkened(d / 14.0))
-					elif d < 11.0:
-						img.set_pixel(ox + x, oy + y, Color("1b1d2e"))
-			if t == LIFT:
-				for k in 2:
-					for i in 5:
-						img.set_pixel(ox + 15 - i, oy + 11 + k * 6 + i, Color("0b3d2e"))
-						img.set_pixel(ox + 16 + i, oy + 11 + k * 6 + i, Color("0b3d2e"))
-						img.set_pixel(ox + 15 - i, oy + 12 + k * 6 + i, Color("0b3d2e"))
-						img.set_pixel(ox + 16 + i, oy + 12 + k * 6 + i, Color("0b3d2e"))
-		CORE:
-			for y in TILE:
-				for x in TILE:
-					var d := Vector2(x - 15.5, y - 15.5).length()
-					if d < 12.0:
-						var c := Color("ff9e00").lerp(
-							Color("fff3b0"), clampf(1.0 - d / 8.0, 0.0, 1.0)
-						)
-						img.set_pixel(ox + x, oy + y, c)
-					elif d < 14.0:
-						img.set_pixel(ox + x, oy + y, Color("9d0208"))
-
-	if t == RELIC:
-		var gold := GEM_COLOR[RELIC]
-		_gem(img, ox, oy, 16, 15, 8, gold)
-		_gem(img, ox, oy, 16, 15, 3, Color("fff3b0"))
-		for a in 12:
-			var p := Vector2(16, 15) + Vector2.from_angle(a * TAU / 12.0) * 13.0
-			img.set_pixel(ox + int(p.x), oy + int(p.y), gold)
-
-
-## Ore gems, boulders, gas bubbles and crystals, on a clear background.
-func _paint_feature(img: Image, ox: int, oy: int, t: int, rng: RandomNumberGenerator) -> void:
-	if t == BOULDER:
-		for y in TILE:
-			for x in TILE:
-				var d := Vector2(x - 15.5, y - 16.5).length()
-				if d < 14.0:
-					var shade := Color("9a928a").darkened(clampf((x + y - 18) / 40.0, 0.0, 0.5))
-					if d > 12.5:
-						shade = Color("2a2522")
-					elif rng.randf() < 0.1:
-						shade = shade.darkened(0.2)
-					img.set_pixel(ox + x, oy + y, shade)
-		for i in 6:
-			img.set_pixel(ox + 10 + i, oy + 12 + i / 2, Color("3a3430"))
-		for i in 4:
-			img.set_pixel(ox + 9 + i, oy + 8, Color("c9c2ba"))
-	elif t == GAS:
-		for i in 7:
-			var bx := rng.randi_range(5, TILE - 6)
-			var by := rng.randi_range(5, TILE - 6)
-			var br := rng.randi_range(2, 4)
-			for dy in range(-br, br + 1):
-				for dx in range(-br, br + 1):
-					var dd := Vector2(dx, dy).length()
-					if dd <= br:
-						img.set_pixel(
-							ox + bx + dx,
-							oy + by + dy,
-							Color("d9ed92") if dd < br - 1 else Color("76c893")
-						)
-	elif t == LUMEN:
-		var lum := GEM_COLOR[LUMEN]
-		for i in 4:
-			var bx := 6 + i * 6 + rng.randi_range(-1, 1)
-			var top := rng.randi_range(4, 12)
-			for y in range(top, 28):
-				var half := 1 + (y - top) / 7
-				for dx in range(-half, half + 1):
-					var c := lum.lightened(0.5) if dx < 0 else lum.darkened(0.25 if dx > 0 else 0.0)
-					img.set_pixel(ox + clampi(bx + dx, 0, TILE - 1), oy + y, c)
-			img.set_pixel(ox + bx, oy + top, Color.WHITE)
-	elif is_ore(t):
-		var gem := GEM_COLOR[t]
-		var count := 3 + rng.randi_range(0, 2)
-		for i in count:
-			_gem(
-				img,
-				ox,
-				oy,
-				rng.randi_range(7, TILE - 8),
-				rng.randi_range(7, TILE - 8),
-				rng.randi_range(2, 4),
-				gem
-			)
-		if t == HEARTCORE or t == VOIDPEARL:
-			_gem(img, ox, oy, 16, 16, 5, gem)
-
-
-@warning_ignore_restore("integer_division")
-
-
-func _build_wall_texture() -> ImageTexture:
-	var s := 64
-	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 77
-	for y in s:
-		for x in s:
-			var v := 0.62 + rng.randf() * 0.1
-			img.set_pixel(x, y, Color(v, v, v))
-	for i in 26:
-		var bx := rng.randi_range(0, s - 1)
-		var by := rng.randi_range(0, s - 1)
-		var br := rng.randi_range(3, 9)
-		var amt := rng.randf_range(-0.16, 0.12)
-		for dy in range(-br, br + 1):
-			for dx in range(-br, br + 1):
-				if dx * dx + dy * dy <= br * br:
-					var px := posmod(bx + dx, s)
-					var py := posmod(by + dy, s)
-					var c := img.get_pixel(px, py)
-					# A faint rim only: hard rings read as a repeating pattern.
-					var edge := dx * dx + dy * dy > (br - 1) * (br - 1)
-					img.set_pixel(
-						px,
-						py,
-						(
-							c.darkened(0.06)
-							if edge
-							else (c.lightened(amt) if amt > 0.0 else c.darkened(-amt))
-						)
-					)
-	return ImageTexture.create_from_image(img)
-
-
-# --- backdrop ------------------------------------------------------------------
-
-
-func _draw_scenery() -> void:
-	var wpx := float(W * TILE)
-	var top := float(sky_limit * TILE) - 400.0
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4242 + level
-	var batch := TriBatch.new()
-	if level == 0:
-		_draw_sky(batch, wpx, top, rng)
-	else:
-		_draw_cavern(batch, wpx, top, rng)
-	batch.flush(scenery.get_canvas_item())
-
-
-func _draw_backdrop() -> void:
-	var wpx := float(W * TILE)
-	var hpx := float(h * TILE)
-	var top := float(sky_limit * TILE) - 400.0
-
-	# Dug-out back wall: rock texture tinted by the stratum, darker with depth.
-	var strata: Array = LEVELS[level]["strata"]
-	var step := 8
-	for y in range(0, h, step):
-		var t: int = strata[0][1]
-		for s: Array in strata:
-			var from: int = s[0]
-			if y >= from:
-				t = s[1]
-		var tint := BASE_COLOR[t].darkened(0.5 + 0.3 * float(y) / h)
-		backdrop.draw_texture_rect(wall_tex, Rect2(0, y * TILE, wpx, step * TILE), true, tint)
-	backdrop.draw_rect(Rect2(0, 0, wpx, 10), Color(0, 0, 0, 0.35))
-
-	# Canyon walls at the edges of the dig site.
-	var cliff := Color("2a2430") if level == 0 else Color("1c2733")
-	backdrop.draw_texture_rect(wall_tex, Rect2(-2048, top, 2048, hpx - top + 640), true, cliff)
-	backdrop.draw_texture_rect(wall_tex, Rect2(wpx, top, 2048, hpx - top + 640), true, cliff)
-	var batch := TriBatch.new()
-	batch.rect(Rect2(-6, top, 6, hpx - top), cliff.lightened(0.18))
-	batch.rect(Rect2(wpx, top, 6, hpx - top), cliff.lightened(0.18))
-	batch.rect(Rect2(-2048, hpx, wpx + 4096, 800), Color("0b0a0f"))
-	batch.flush(backdrop.get_canvas_item())
-
-
-func _draw_sky(batch: TriBatch, wpx: float, top: float, rng: RandomNumberGenerator) -> void:
-	var sky_top := Color("141b3d")
-	var sky_mid := Color("5b3a6e")
-	var sky_bot := Color("f0a07a")
-	batch.rect(Rect2(-2048, top - 2000, wpx + 4096, 2000), sky_top)
-	var bands := 40
-	for i in bands:
-		var f := float(i) / (bands - 1)
-		var c := (
-			sky_top.lerp(sky_mid, f / 0.55)
-			if f < 0.55
-			else sky_mid.lerp(sky_bot, (f - 0.55) / 0.45)
-		)
-		batch.rect(
-			Rect2(-2048, lerpf(top, 0.0, float(i) / bands), wpx + 4096, -top / bands + 1.0), c
-		)
-	for i in 160:
-		var p := Vector2(rng.randf_range(-300, wpx + 300), rng.randf_range(top, -330))
-		var a := clampf((-330 - p.y) / 500.0, 0.1, 0.9) * rng.randf_range(0.4, 1.0)
-		batch.rect(
-			Rect2(p, Vector2(2, 2) if rng.randf() < 0.2 else Vector2(1, 1)), Color(1, 1, 1, a)
-		)
-	var sun := Vector2(wpx * 0.72, -215)
-	for i in 5:
-		batch.circle(sun, 130.0 - i * 18.0, Color(1.0, 0.8, 0.55, 0.05 + i * 0.015))
-	batch.circle(sun, 52, Color("ffe2ad"))
-	batch.circle(sun + Vector2(-8, -8), 36, Color("fff1d0"))
-	# A second, ringed moon.
-	var moon := Vector2(wpx * 0.2, -520)
-	batch.circle(moon, 22, Color("b8a9c9"))
-	batch.circle(moon + Vector2(6, -4), 20, Color("d6cadd"))
-	batch.arc(moon, 34, -0.5, PI + 0.5, 24, Color(0.85, 0.8, 0.9, 0.5), 2.0)
-	# Clouds.
-	for i in 7:
-		var c := Vector2(rng.randf_range(-100, wpx + 100), rng.randf_range(-430, -250))
-		var col := Color(1.0, 0.75, 0.7, 0.18)
-		for k in 5:
-			batch.xform = Transform2D(
-				0.0, Vector2(2.4, 0.7), 0.0, c + Vector2(k * 26 - 52, rng.randf_range(-5, 5))
-			)
-			batch.circle(Vector2.ZERO, rng.randf_range(12, 20), col)
-		batch.xform = Transform2D.IDENTITY
-	# Three ranges of mesas, nearer ones darker.
-	var cols: Array[Color] = [Color("8a5d7a"), Color("6d4c63"), Color("4a3550")]
-	for layer in 3:
-		var pts := PackedVector2Array([Vector2(-400, 0)])
-		var x := -400.0
-		var hh := 170.0 - layer * 45.0
-		while x < wpx + 400:
-			var w := rng.randf_range(90, 220)
-			var y := -rng.randf_range(hh * 0.45, hh)
-			pts.append(Vector2(x + 14, y))
-			pts.append(Vector2(x + w - 14, y + rng.randf_range(-8, 8)))
-			x += w
-			if rng.randf() < 0.5:
-				var gap := rng.randf_range(40, 120)
-				pts.append(Vector2(x + 10, -hh * 0.3))
-				pts.append(Vector2(x + gap - 10, -hh * 0.3))
-				x += gap
-		pts.append(Vector2(x, 0))
-		batch.polygon(pts, cols[layer])
-		batch.polyline(pts, cols[layer].lightened(0.16), 2.0)
-	# Dead trees and rocks on the far ridge line.
-	for i in 16:
-		var bx := rng.randf_range(-200, wpx + 200)
-		var col := Color("2e2136")
-		if i % 3 == 0:
-			batch.circle(Vector2(bx, 0), rng.randf_range(8, 16), col)
-		else:
-			var th := rng.randf_range(26, 48)
-			batch.line(Vector2(bx, 0), Vector2(bx, -th), col, 3.0)
-			batch.line(Vector2(bx, -th * 0.5), Vector2(bx - 12, -th * 0.8), col, 2.0)
-			batch.line(Vector2(bx, -th * 0.7), Vector2(bx + 10, -th * 1.0), col, 2.0)
-
-
-func _draw_cavern(batch: TriBatch, wpx: float, top: float, rng: RandomNumberGenerator) -> void:
-	var c_top := Color("06141c")
-	var c_bot := Color("123a44")
-	batch.rect(Rect2(-2048, top - 2000, wpx + 4096, 2000), c_top)
-	var bands := 24
-	for i in bands:
-		batch.rect(
-			Rect2(-2048, lerpf(top, 0.0, float(i) / bands), wpx + 4096, -top / bands + 1.0),
-			c_top.lerp(c_bot, float(i) / (bands - 1))
-		)
-	# Giant crystals glowing in the distance.
-	for i in 22:
-		var bx := rng.randf_range(-200, wpx + 200)
-		var hh := rng.randf_range(60, 260)
-		var w := hh * rng.randf_range(0.12, 0.22)
-		var lean := rng.randf_range(-0.35, 0.35) * hh
-		var col := Color("2dd4bf") if i % 3 != 0 else Color("a78bfa")
-		col.a = rng.randf_range(0.12, 0.3)
-		batch.tri(Vector2(bx - w, 0), Vector2(bx + lean, -hh), Vector2(bx + w, 0), col)
-		batch.tri(
-			Vector2(bx - w, 0),
-			Vector2(bx + lean, -hh),
-			Vector2(bx - w * 0.2, 0),
-			Color(col, col.a * 0.8)
-		)
-	# Rock ceiling with stalactites.
-	var ceil_y := float(sky_limit * TILE)
-	batch.flush(scenery.get_canvas_item())
-	scenery.draw_texture_rect(
-		wall_tex, Rect2(-2048, ceil_y - 1200, wpx + 4096, 1200), true, Color("16212b")
-	)
-	var x := -200.0
-	while x < wpx + 200:
-		var w := rng.randf_range(18, 60)
-		var hh := rng.randf_range(20, 150)
-		batch.tri(
-			Vector2(x, ceil_y),
-			Vector2(x + w, ceil_y),
-			Vector2(x + w * 0.5, ceil_y + hh),
-			Color("111a22")
-		)
-		x += w * rng.randf_range(0.6, 1.4)
-	# Drifting spores.
-	for i in 120:
-		var p := Vector2(rng.randf_range(-200, wpx + 200), rng.randf_range(ceil_y, -6))
-		batch.circle(
-			p, rng.randf_range(1.0, 2.2), Color(0.55, 1.0, 0.9, rng.randf_range(0.15, 0.6))
-		)

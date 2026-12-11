@@ -134,12 +134,16 @@ const PLAYERS: Array[Dictionary] = [
 	},
 ]
 const BINDINGS: Dictionary[String, Array] = {
+	"p1_near": [KEY_Q],
+	"p1_far": [KEY_E],
 	"p1_left": [KEY_A],
 	"p1_right": [KEY_D],
 	"p1_up": [KEY_W],
 	"p1_down": [KEY_S],
 	"p1_action": [KEY_F, KEY_SPACE],
 	"p1_assist": [KEY_G],
+	"p2_near": [KEY_K, KEY_KP_4],
+	"p2_far": [KEY_L, KEY_KP_6],
 	"p2_left": [KEY_LEFT],
 	"p2_right": [KEY_RIGHT],
 	"p2_up": [KEY_UP],
@@ -170,7 +174,7 @@ var relics: Array[String] = []
 var lifts: Array[Lift] = []
 var boulders: Array[Boulder] = []
 ## cell → seconds until that crumbling rock gives way
-var crumbling: Dictionary[Vector2i, float] = {}
+var crumbling: Dictionary[Vector3i, float] = {}
 var magma_active := false
 var magma_y := MAGMA_ASLEEP
 var magma_speed := MAGMA_SPEED
@@ -205,11 +209,10 @@ var contracts_done := 0
 var pings: Dictionary[String, Ping] = {}
 
 var world: World
-var fx: Fx
 var sfx: Sfx
 var pause_menu: PauseMenu
-var overlay: Overlay
-var gate: Gate
+var seams: Array[World] = []
+var mine_views: Array[MineView] = []
 var rigs: Array[Rig] = []
 var cams: Array[Camera2D] = []
 var huds: Array[Hud] = []
@@ -234,6 +237,7 @@ class Lift:
 
 ## An undermined boulder: it wobbles on its perch, then drops.
 class Boulder:
+	var seam: int
 	var cell: Vector2i
 	var pos: Vector2
 	var prev_pos: Vector2  ## pos at the start of the physics tick, for drawing
@@ -242,7 +246,8 @@ class Boulder:
 	var falling := false
 	var hit: Array[Rig] = []  ## rigs it already crushed on the way down
 
-	func _init(p_cell: Vector2i, p_pos: Vector2, delay: float) -> void:
+	func _init(p_cell: Vector2i, p_pos: Vector2, delay: float, layer := 0) -> void:
+		seam = layer
 		cell = p_cell
 		pos = p_pos
 		prev_pos = p_pos
@@ -254,6 +259,7 @@ class Ping:
 	var pos: Vector2
 	var text: String
 	var color: Color
+	var seam := 0
 	var t := 8.0  ## seconds left
 
 	func _init(p_pos: Vector2, p_text: String, p_color: Color) -> void:
@@ -324,21 +330,30 @@ func _ready() -> void:
 	var views := _build_split_screen()
 	world = World.new()
 	world.generate(seed_val, 0)
-	world.tile_cleared.connect(_on_tile_cleared)
+	seams.append(world)
+	world.tile_cleared.connect(_on_tile_cleared.bind(world))
 	views[0].add_child(world)
 	views[1].world_2d = views[0].world_2d  # both screens look at the same world
 
-	world.add_child(Depot.new())
-	gate = Gate.new()
-	gate.game = self
-	world.add_child(gate)
+	for layer in range(1, World.SEAMS):
+		var slice := World.new()
+		slice.seam = layer
+		world.add_child(slice)
+		seams.append(slice)
+		slice.tile_cleared.connect(_on_tile_cleared.bind(slice))
+	generate_seams()
 	for i in PLAYERS.size():
 		_add_player(i, views[i])
-	overlay = Overlay.new()
-	overlay.game = self
-	world.add_child(overlay)
-	fx = Fx.new()
-	world.add_child(fx)
+	# Bit zero is shared. The next three bits select the active seam's effects.
+	for slice in seams:
+		slice.overlay = Overlay.new()
+		slice.overlay.game = self
+		slice.overlay.slice = slice
+		slice.overlay.visibility_layer = 2 << slice.seam
+		slice.add_child(slice.overlay)
+		slice.fx = Fx.new()
+		slice.fx.visibility_layer = 2 << slice.seam
+		slice.add_child(slice.fx)
 	pause_menu = PauseMenu.new()
 	pause_menu.game = self
 	add_child(pause_menu)
@@ -347,6 +362,17 @@ func _ready() -> void:
 	new_contract()
 	show_card("THE CRUST", "Dig down. Bring home the Ancient Core.", 5.0)
 	offer_continue()
+
+
+func generate_seams() -> void:
+	for slice in seams:
+		if slice != world:
+			slice.generate(level_seed(level) + slice.seam * 104729, level)
+			slice.seal_chambers(world)
+
+
+func gate_center() -> Vector2:
+	return Vector2((World.GATE_X0 + World.GATE_X1 + 1) * World.TILE * 0.5, 0)
 
 
 ## Reads the switches given after `--` on the command line: --seed=N replays a
@@ -382,6 +408,8 @@ func _build_split_screen() -> Array[SubViewport]:
 		holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		box.add_child(holder)
 		var view := SubViewport.new()
+		view.own_world_3d = true
+		view.msaa_3d = Viewport.MSAA_2X
 		view.canvas_item_default_texture_filter = (
 			Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
 		)
@@ -419,6 +447,13 @@ func _add_player(i: int, view: SubViewport) -> void:
 	cam.position = r.position
 	cam.reset_smoothing()
 	cams.append(cam)
+
+	var mine := MineView.new()
+	mine.game = self
+	mine.rig = r
+	mine.tracker = cam
+	view.add_child(mine)
+	mine_views.append(mine)
 
 	var layer := CanvasLayer.new()
 	view.add_child(layer)
@@ -680,7 +715,7 @@ func _update_link(dt: float) -> void:
 	linked = (
 		a.state != Rig.State.DOWNED
 		and b.state != Rig.State.DOWNED
-		and a.position.distance_to(b.position) <= link_range()
+		and a.distance_to_rig(b) <= link_range()
 	)
 	guardian_cd = maxf(guardian_cd - dt, 0.0)
 	if burst_t > 0.0:
@@ -742,7 +777,7 @@ func _check_vaults() -> void:
 			continue
 		if not v.seen:
 			for r in rigs:
-				if r.position.distance_to(v.center) < 9.0 * World.TILE:
+				if r.world == world and r.position.distance_to(v.center) < 9.0 * World.TILE:
 					v.seen = true
 					say_all(
 						(
@@ -762,6 +797,7 @@ func switch_occupant(sw: Vector2i) -> Rig:
 		if (
 			r.state != Rig.State.DOWNED
 			and r.on_floor
+			and r.world == world
 			and world.cell_of(r.position) == sw + Vector2i.UP
 		):
 			return r
@@ -782,11 +818,11 @@ func open_vault(v: World.Vault) -> void:
 	v.open = true
 	for c in world.vault_walls(v):
 		world.set_tile(c, World.AIR)
-		fx.burst(world.cell_center(c), Color("72efdd"), 6, 160.0)
+		world.fx.burst(world.cell_center(c), Color("72efdd"), 6, 160.0)
 	world.set_tile(v.lift, World.LIFT)
 	world.set_tile(v.lift + Vector2i.UP, World.AIR)
 	add_lift(v)
-	fx.ring(v.center, Color("72efdd"), 150.0)
+	world.fx.ring(v.center, Color("72efdd"), 150.0)
 	shake(v.center, 6.0)
 	stats.vaults += 1
 	add_xp(40)
@@ -828,7 +864,7 @@ func add_charge(amount: float) -> void:
 	if sync_charge >= CHARGE_MAX and not was_full:
 		say_all("SYNC BURST READY - both hold your assist key!", 3.5)
 		for r in rigs:
-			fx.ring(r.position, Color("ffd166"), 60.0)
+			r.world.fx.ring(r.position, Color("ffd166"), 60.0)
 
 
 ## Both players held assist together with a full charge: 8 seconds where both
@@ -838,8 +874,8 @@ func sync_burst() -> void:
 	sync_charge = 0.0
 	for r in rigs:
 		r.assist_armed = false
-		fx.ring(r.position, Color("ffd166"), 140.0)
-		fx.burst(r.position, Color("ffd166"), 30, 260.0)
+		r.world.fx.ring(r.position, Color("ffd166"), 140.0)
+		r.world.fx.burst(r.position, Color("ffd166"), 30, 260.0)
 	shake((rigs[0].position + rigs[1].position) * 0.5, 8.0)
 	say_all("SYNC BURST! Double drill speed, free fuel, half damage.", 3.0)
 	add_xp(10)
@@ -862,7 +898,7 @@ func note_dig(r: Rig, ore: bool) -> void:
 		return
 	tandem_streak += 1
 	if tandem_streak == 2 or tandem_streak % 6 == 0:
-		fx.text(r.position + Vector2(0, -44), "TANDEM x%d" % tandem_streak, Color("e0aaff"))
+		r.world.fx.text(r.position + Vector2(0, -44), "TANDEM x%d" % tandem_streak, Color("e0aaff"))
 
 
 ## Guardian Link: the partner's hull takes the hit that would have downed `r`.
@@ -873,8 +909,8 @@ func guardian_save(r: Rig) -> bool:
 	guardian_cd = GUARDIAN_COOLDOWN
 	r.hull = r.max_hull() * GUARDIAN_SAVE
 	p.hull = maxf(1.0, p.hull - p.max_hull() * GUARDIAN_COST)
-	fx.ring(r.position, Color("80ed99"), 90.0)
-	fx.burst(r.position, Color("80ed99"), 24, 220.0)
+	r.world.fx.ring(r.position, Color("80ed99"), 90.0)
+	r.world.fx.burst(r.position, Color("80ed99"), 24, 220.0)
 	r.say("Guardian Link! %s took the hit for you." % p.label, 3.0)
 	p.say("Guardian Link: you shielded %s." % r.label, 3.0)
 	return true
@@ -888,7 +924,7 @@ func add_xp(amount: int) -> void:
 		var perk := PERKS[sync_level]
 		say_all("SYNC LEVEL %d - %s: %s" % [sync_level, perk["name"], perk["effect"]], 4.5)
 		for r in rigs:
-			fx.burst(r.position, Color("c77dff"), 30, 200.0)
+			r.world.fx.burst(r.position, Color("c77dff"), 30, 200.0)
 		sfx.play("level")
 
 
@@ -899,8 +935,8 @@ func rescue(helper: Rig, downed: Rig) -> void:
 	downed.revive(maxf(give, 10.0))
 	helper.say("You revived %s! (gave %d fuel)  +25 sync" % [downed.label, int(give)], 3.0)
 	downed.say("%s got you back up!" % helper.label, 3.0)
-	fx.burst(downed.position, Color("80ed99"), 30, 180.0)
-	fx.ring(downed.position, Color("80ed99"), 70.0)
+	downed.world.fx.burst(downed.position, Color("80ed99"), 30, 180.0)
+	downed.world.fx.ring(downed.position, Color("80ed99"), 70.0)
 	sfx.play("revive")
 	stats.rescues += 1
 	add_xp(25)
@@ -916,14 +952,15 @@ func ping(r: Rig) -> void:
 		var c := world.cell_of(r.position)
 		for dy in range(-2, 3):
 			for dx in range(-2, 3):
-				if world.is_ore(world.get_tile(c + Vector2i(dx, dy))):
+				if world.is_ore(r.world.get_tile(c + Vector2i(dx, dy))):
 					text = "Ore here!"
 		for v in world.vaults:
 			if not v.open:
 				for sw in v.switches:
-					if (sw + Vector2i.UP) == c:
+					if r.world == world and (sw + Vector2i.UP) == c:
 						text = "On a switch - come help!"
 	pings[r.label] = Ping.new(r.position, text, r.body_color)
+	pings[r.label].seam = r.world.seam
 	partner(r).say("%s: %s" % [r.label, text], 2.5)
 
 
@@ -982,7 +1019,7 @@ func sell_cargo(r: Rig) -> void:
 	total += bonus + int(total * anchor)
 	if n > 0:
 		_pay(r, total)
-		fx.text(r.position + Vector2(0, -34), "+$" + fmt(total), Color("ffd166"))
+		r.world.fx.text(r.position + Vector2(0, -34), "+$" + fmt(total), Color("ffd166"))
 		sfx.play("coin", r.label)
 		var note := _sale_note(r, anchor_pct, bonus, by_lift)
 		r.say("Sold %d ore for $%s%s" % [n, fmt(total), note])
@@ -1054,8 +1091,8 @@ func _deliver_core(r: Rig) -> void:
 	)
 	show_card("THE GATE IS AWAKE", "Both rigs: stand on its pads to descend into the Hollow.", 7.0)
 	for rr in rigs:
-		fx.burst(rr.position, Color("ff9e00"), 60, 300.0)
-	fx.ring(r.position, Color("ff9e00"), 220.0)
+		rr.world.fx.burst(rr.position, Color("ff9e00"), 60, 300.0)
+	r.world.fx.ring(r.position, Color("ff9e00"), 220.0)
 
 
 ## Lifting the Core wakes the planet: magma starts climbing the shaft.
@@ -1173,7 +1210,7 @@ func _buy_part(r: Rig, id: String, cost: int) -> void:
 		r.fuel += r.max_fuel() - old_fuel
 		r.hull += r.max_hull() - old_hull
 		r.say("%s upgraded to Mk%d!" % [Rig.UPGRADE_LABEL[key], r.levels[key] + 1])
-		fx.ring(r.position, r.body_color, 60.0)
+		r.world.fx.ring(r.position, r.body_color, 60.0)
 	elif id == "shield":
 		bank -= cost
 		r.heat_shield = true
@@ -1194,14 +1231,14 @@ func ride_lift_down(r: Rig, idx: int) -> void:
 	if idx < 0 or idx >= lifts.size():
 		return
 	var cell := lifts[idx].cell
-	fx.burst(r.position, Color("80ed99"), 20, 180.0)
+	r.world.fx.burst(r.position, Color("80ed99"), 20, 180.0)
 	if world.get_tile(cell + Vector2i.UP) != World.AIR:
 		world.set_tile(cell + Vector2i.UP, World.AIR)  # the cage shoves fallen rock aside
 	r.teleport(world.cell_center(cell + Vector2i.UP))
 	r.velocity = Vector2.ZERO
 	r.state = Rig.State.NORMAL
 	r.say("Lift: down to %s" % lifts[idx].name, 2.0)
-	fx.ring(r.position, Color("80ed99"), 60.0)
+	r.world.fx.ring(r.position, Color("80ed99"), 60.0)
 
 
 ## From a lift pad: up to the depot.
@@ -1209,12 +1246,12 @@ func ride_lift_up(r: Rig) -> void:
 	if r.carrying_core:
 		r.say("The Core is too unstable for the lift. Haul it up by hand!", 2.5)
 		return
-	fx.burst(r.position, Color("80ed99"), 20, 180.0)
+	r.world.fx.burst(r.position, Color("80ed99"), 20, 180.0)
 	r.lift_freight = not r.cargo.is_empty()
 	r.teleport(r.tow_pos)
 	r.velocity = Vector2.ZERO
 	r.say("Lift: up to the depot", 2.0)
-	fx.ring(r.position, Color("80ed99"), 60.0)
+	r.world.fx.ring(r.position, Color("80ed99"), 60.0)
 
 
 ## `r` drilled out the relic at `cell`: the whole team gets its boon.
@@ -1231,23 +1268,23 @@ func relic_found(r: Rig, cell: Vector2i) -> void:
 	add_xp(30)
 	say_all("RELIC - %s: %s  +30 sync" % [relic_name, effect], 5.0)
 	show_card(relic_name.to_upper(), "%s found a relic: %s." % [r.label, effect], 4.0)
-	fx.ring(r.position, col, 120.0)
+	r.world.fx.ring(r.position, col, 120.0)
 	for rr in rigs:
-		fx.burst(rr.position, col, 30, 220.0)
+		rr.world.fx.burst(rr.position, col, 30, 220.0)
 
 
 # --- falling boulders & crumbling rock ----------------------------------------------
 
 
 ## A boulder with the tile under it gone starts to wobble.
-func _on_tile_cleared(c: Vector2i) -> void:
+func _on_tile_cleared(c: Vector2i, slice: World) -> void:
 	var up := c + Vector2i.UP
-	if world.get_tile(up) != World.BOULDER:
+	if slice.get_tile(up) != World.BOULDER:
 		return
 	for b in boulders:
-		if b.cell == up and not b.falling:
+		if b.seam == slice.seam and b.cell == up and not b.falling:
 			return
-	boulders.append(Boulder.new(up, world.cell_center(up), BOULDER_DELAY))
+	boulders.append(Boulder.new(up, world.cell_center(up), BOULDER_DELAY, slice.seam))
 
 
 func _update_boulders(dt: float) -> void:
@@ -1264,69 +1301,75 @@ func _update_boulders(dt: float) -> void:
 ## Counts down an undermined boulder's wobble, then lets it go. True when the
 ## boulder needs no more watching.
 func _wobble_boulder(b: Boulder, dt: float) -> bool:
+	var slice := seams[b.seam]
 	b.t -= dt
 	if b.t > 0.0:
 		return false
 	if (
-		world.get_tile(b.cell) != World.BOULDER
-		or world.get_tile(b.cell + Vector2i.DOWN) != World.AIR
+		slice.get_tile(b.cell) != World.BOULDER
+		or slice.get_tile(b.cell + Vector2i.DOWN) != World.AIR
 	):
 		return true  # blasted away, or something slid in under it
 	b.falling = true
-	world.set_tile(b.cell, World.AIR)
+	slice.set_tile(b.cell, World.AIR)
 	return false
 
 
 ## Moves a falling boulder one tick, crushing any rig in its way. True once it
 ## has landed.
 func _drop_boulder(b: Boulder, dt: float) -> bool:
+	var slice := seams[b.seam]
 	b.prev_pos = b.pos
 	b.vy = minf(b.vy + Rig.GRAVITY * dt, BOULDER_MAX_FALL)
 	b.pos.y += b.vy * dt
 	var pos := b.pos
 	for r in rigs:
 		if (
-			not b.hit.has(r)
+			r.world == slice
+			and not b.hit.has(r)
 			and absf(r.position.x - pos.x) < 24.0
 			and absf(r.position.y - pos.y) < 26.0
 		):
 			b.hit.append(r)
 			r.damage(BOULDER_DAMAGE, "Crushed by a boulder!")
 			shake(pos, 8.0)
-	var cell := world.cell_of(pos)
-	if not world.is_solid_cell(cell + Vector2i.DOWN) or pos.y < world.cell_center(cell).y:
+	var cell := slice.cell_of(pos)
+	if not slice.is_solid_cell(cell + Vector2i.DOWN) or pos.y < slice.cell_center(cell).y:
 		return false
 	# It shatters rather than bury a rig or block a lift pad.
-	var shatters := world.get_tile(cell + Vector2i.DOWN) == World.LIFT
+	var shatters := slice.get_tile(cell + Vector2i.DOWN) == World.LIFT
 	for r in rigs:
-		if world.cell_of(r.position) == cell:
+		if r.world == slice and slice.cell_of(r.position) == cell:
 			shatters = true
-	fx.burst(world.cell_center(cell), Color("9a928a"), 14, 200.0)
+	slice.fx.burst(slice.cell_center(cell), Color("9a928a"), 14, 200.0)
 	shake(pos, 5.0)
-	if not shatters and world.get_tile(cell) == World.AIR:
-		world.set_tile(cell, World.BOULDER)
+	if not shatters and slice.get_tile(cell) == World.AIR:
+		slice.set_tile(cell, World.BOULDER)
 	return true
 
 
 ## A rig's weight starts crumbling rock breaking up; the collapse spreads
 ## through every touching crumbling tile.
-func crumble(c: Vector2i, delay := CRUMBLE_DELAY) -> void:
-	if world.get_tile(c) == World.CRUMBLE and not crumbling.has(c):
-		crumbling[c] = delay
+func crumble(c: Vector2i, seam := 0, delay := CRUMBLE_DELAY) -> void:
+	var key := Vector3i(c.x, c.y, seam)
+	if seams[seam].get_tile(c) == World.CRUMBLE and not crumbling.has(key):
+		crumbling[key] = delay
 
 
 func _update_crumbling(dt: float) -> void:
-	for c: Vector2i in crumbling.keys():
-		crumbling[c] -= dt
-		if crumbling[c] > 0.0:
+	for key: Vector3i in crumbling.keys():
+		crumbling[key] -= dt
+		if crumbling[key] > 0.0:
 			continue
-		crumbling.erase(c)
-		if world.get_tile(c) != World.CRUMBLE:
+		crumbling.erase(key)
+		var slice := seams[key.z]
+		var c := Vector2i(key.x, key.y)
+		if slice.get_tile(c) != World.CRUMBLE:
 			continue
-		world.set_tile(c, World.AIR)
-		fx.burst(world.cell_center(c), World.BASE_COLOR[World.CRUMBLE], 10, 150.0)
+		slice.set_tile(c, World.AIR)
+		slice.fx.burst(slice.cell_center(c), World.BASE_COLOR[World.CRUMBLE], 10, 150.0)
 		for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-			crumble(c + d, 0.12)
+			crumble(c + d, key.z, 0.12)
 
 
 # --- the awakening: rising magma ----------------------------------------------------
@@ -1346,7 +1389,7 @@ func _update_magma(dt: float) -> void:
 		if r.state != Rig.State.DOWNED and r.position.y + 8.0 > magma_y:
 			r.scorch(MAGMA_DAMAGE * dt, "Swallowed by the magma!")
 			if randf() < 0.3:
-				fx.burst(r.position, Color("ffb703"), 2, 160.0)
+				r.world.fx.burst(r.position, Color("ffb703"), 2, 160.0)
 
 
 ## The magma surface as drawn this frame, between its last two physics ticks.
@@ -1377,8 +1420,8 @@ func _update_gate(dt: float) -> void:
 	var both_on := switches_held(world.gate_pads) == 2
 	gate_charge = clampf(gate_charge + (dt if both_on else -dt * 2.0) / GATE_HOLD, 0.0, 1.0)
 	if both_on and randf() < 0.4:
-		fx.burst(
-			gate.center() + Vector2(randf_range(-40, 40), randf_range(-70, 0)),
+		world.fx.burst(
+			gate_center() + Vector2(randf_range(-40, 40), randf_range(-70, 0)),
 			Color("c77dff"),
 			1,
 			80.0
@@ -1394,14 +1437,15 @@ func descend() -> void:
 	transition = 0.001
 	_swapped = false
 	for r in rigs:
-		fx.burst(r.position, Color("c77dff"), 40, 260.0)
-	shake(gate.center(), 12.0)
+		r.world.fx.burst(r.position, Color("c77dff"), 40, 260.0)
+	shake(gate_center(), 12.0)
 
 
 ## Swaps the world for level `lvl` and drops both rigs in at its surface.
 func load_level(lvl: int) -> void:
 	level = lvl
 	world.generate(level_seed(lvl), lvl)
+	generate_seams()
 	reset_level_state()
 	deepest_row = maxi(deepest_row, world.row_offset)
 	for r in rigs:
@@ -1429,7 +1473,6 @@ func reset_level_state() -> void:
 	magma_y = MAGMA_ASLEEP
 	magma_speed = MAGMA_SPEED
 	gate_charge = 0.0
-	gate.visible = level == 0
 	_apply_cam_limits()
 	if warden != null:
 		warden.queue_free()
@@ -1460,7 +1503,7 @@ func warden_defeated() -> void:
 	show_end = true
 	end_t = 0.0
 	for r in rigs:
-		fx.burst(r.position, Color("ffd166"), 60, 300.0)
+		r.world.fx.burst(r.position, Color("ffd166"), 60, 300.0)
 
 
 ## Final-screen title, by how fast the run was.
@@ -1478,11 +1521,11 @@ func rank() -> String:
 func tile_broken(r: Rig, cell: Vector2i, t: int) -> void:
 	var center := world.cell_center(cell)
 	var base := World.BASE_COLOR[t]
-	fx.flash(Rect2(Vector2(cell) * World.TILE, Vector2(World.TILE, World.TILE)))
-	fx.chunks(center, base, 7)
-	fx.burst(center, base.lightened(0.2), 8, 150.0)
+	r.world.fx.flash(Rect2(Vector2(cell) * World.TILE, Vector2(World.TILE, World.TILE)))
+	r.world.fx.chunks(center, base, 7)
+	r.world.fx.burst(center, base.lightened(0.2), 8, 150.0)
 	if world.is_ore(t):
-		fx.sparkle(center, World.GEM_COLOR[t], 6)
+		r.world.fx.sparkle(center, World.GEM_COLOR[t], 6)
 	shake_rig(r, 2.5 + world.hardness(t) * 0.6)
 	sfx.play("break", r.label, randf_range(0.9, 1.15) - world.hardness(t) * 0.05, -3.0)
 
@@ -1490,62 +1533,63 @@ func tile_broken(r: Rig, cell: Vector2i, t: int) -> void:
 ## A blast charge: clears the 3x3 around `center`, scoops its ore into `by`'s
 ## cargo, hurts the partner if they are close and sets off any gas it touches.
 func explode(center: Vector2i, by: Rig) -> void:
-	var origin := world.cell_center(center)
-	fx.burst(origin, Color("ffb703"), 40, 260.0)
-	fx.burst(origin, Color("fb5607"), 20, 160.0)
-	fx.ring(origin, Color("ffd166"), 64.0)
+	var slice := by.world
+	var origin := slice.cell_center(center)
+	slice.fx.burst(origin, Color("ffb703"), 40, 260.0)
+	slice.fx.burst(origin, Color("fb5607"), 20, 160.0)
+	slice.fx.ring(origin, Color("ffd166"), 64.0)
 	shake(origin, 9.0)
 	sfx.play("boom", by.label)
-	if warden != null:
+	if warden != null and slice == world:
 		warden.blast_hit(origin, by)
 	var gas: Array[Vector2i] = []
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			var c := center + Vector2i(dx, dy)
-			var t := world.get_tile(c)
-			if not world.is_blastable(t):
+			var t := slice.get_tile(c)
+			if not slice.is_blastable(t):
 				continue
 			if t == World.GAS:
 				gas.append(c)
 				continue
-			if world.is_ore(t) and by.cargo.size() < by.cargo_cap():
+			if slice.is_ore(t) and by.cargo.size() < by.cargo_cap():
 				by.cargo.append(t)
-			world.set_tile(c, World.AIR)
-			fx.burst(world.cell_center(c), World.BASE_COLOR[t], 6, 180.0)
+			slice.set_tile(c, World.AIR)
+			slice.fx.burst(slice.cell_center(c), World.BASE_COLOR[t], 6, 180.0)
 	for r in rigs:
-		if r != by and r.position.distance_to(origin) < 56.0:
+		if r.world == slice and r != by and r.position.distance_to(origin) < 56.0:
 			r.damage(20.0, "Caught in %s's blast!" % by.label)
 	for c in gas:
-		if world.get_tile(c) == World.GAS:
-			gas_blast(c)
+		if slice.get_tile(c) == World.GAS:
+			gas_blast(c, slice)
 
 
 ## Ignites a gas pocket: every connected gas cell bursts, flattening the
 ## 3x3 around it (ore included) and hurting nearby rigs.
-func gas_blast(start: Vector2i) -> void:
+func gas_blast(start: Vector2i, slice: World) -> void:
 	sfx.play("boom", "", 0.8)
 	var queue: Array[Vector2i] = [start]
 	var seen := {start: true}
 	var centers: Array[Vector2] = []
 	while not queue.is_empty():
 		var c: Vector2i = queue.pop_front()
-		centers.append(world.cell_center(c))
-		fx.burst(world.cell_center(c), Color("b5e48c"), 18, 240.0)
-		fx.burst(world.cell_center(c), Color("ffb703"), 10, 160.0)
+		centers.append(slice.cell_center(c))
+		slice.fx.burst(slice.cell_center(c), Color("b5e48c"), 18, 240.0)
+		slice.fx.burst(slice.cell_center(c), Color("ffb703"), 10, 160.0)
 		for dy in range(-1, 2):
 			for dx in range(-1, 2):
 				var n := c + Vector2i(dx, dy)
-				var t := world.get_tile(n)
+				var t := slice.get_tile(n)
 				if t == World.GAS and not seen.has(n):
 					seen[n] = true
 					queue.append(n)
-				if world.is_blastable(t):
-					world.set_tile(n, World.AIR)
-	shake(world.cell_center(start), 11.0)
-	fx.ring(world.cell_center(start), Color("b5e48c"), 80.0)
+				if slice.is_blastable(t):
+					slice.set_tile(n, World.AIR)
+	shake(slice.cell_center(start), 11.0)
+	slice.fx.ring(slice.cell_center(start), Color("b5e48c"), 80.0)
 	for r in rigs:
 		for p in centers:
-			if r.position.distance_to(p) < 60.0:
+			if r.world == slice and r.position.distance_to(p) < 60.0:
 				r.damage(22.0, "Gas explosion!")
 				break
 

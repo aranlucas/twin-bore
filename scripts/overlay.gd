@@ -1,6 +1,6 @@
 class_name Overlay
 extends Node2D
-## World-space visuals seen on both screens: cracks in tiles being drilled,
+## World-space effects for one seam, including
 ## the link tether, pings, vault switch beacons, lift pads, falling boulders,
 ## the rising magma, and a soft additive glow around everything that shines.
 
@@ -9,12 +9,11 @@ const MOTE_SPAN := 512.0
 const MOTES := 26
 
 var game: Game
+var slice: World
 var t := 0.0
 var glow: Node2D
 var glow_tex: GradientTexture2D
-var cracks: Node2D
 var _batch := TriBatch.new()
-var _crack_batch := TriBatch.new()
 
 
 func _ready() -> void:
@@ -32,6 +31,7 @@ func _ready() -> void:
 	glow_tex.width = 64
 	glow_tex.height = 64
 	glow = Node2D.new()
+	glow.visibility_layer = visibility_layer
 	glow.z_as_relative = false
 	glow.z_index = 3  # over the tiles, under the rigs
 	var mat := CanvasItemMaterial.new()
@@ -39,24 +39,22 @@ func _ready() -> void:
 	glow.material = mat
 	glow.draw.connect(_draw_glow)
 	add_child(glow)
-	cracks = Node2D.new()
-	cracks.z_as_relative = false
-	cracks.z_index = 4  # on the tiles, under the rigs drilling into them
-	cracks.draw.connect(_draw_cracks_layer)
-	add_child(cracks)
 
 
 func _process(dt: float) -> void:
 	t += dt
+	if game.rigs[0].world != slice and game.rigs[1].world != slice:
+		return
 	queue_redraw()
 	glow.queue_redraw()
-	cracks.queue_redraw()
 
 
 ## Soft light around every glowing tile either player can see.
 func _draw_glow() -> void:
 	var seen := {}
 	for hud in game.huds:
+		if hud.rig.world != slice:
+			continue
 		for l in hud.tile_lights:
 			var pos := l.pos
 			if seen.has(pos):
@@ -69,7 +67,7 @@ func _draw_glow() -> void:
 			glow.draw_texture_rect(
 				glow_tex, Rect2(pos - Vector2(r, r), Vector2(r, r) * 2.0), false, col
 			)
-	if game.warden != null and game.warden.awake():
+	if slice == game.world and game.warden != null and game.warden.awake():
 		var wc := game.warden.color()
 		wc.a = 0.35
 		glow.draw_texture_rect(
@@ -88,48 +86,13 @@ func _draw() -> void:
 	_draw_tether()
 	_draw_pings()
 	_draw_boulders()
-	_draw_lifts()
-	_draw_gate_pads()
+	if slice == game.world:
+		_draw_lifts()
+		_draw_gate_pads()
+		_draw_vault_switches()
 	_draw_motes()
 	_draw_magma()
-	_draw_vault_switches()
 	_batch.flush(get_canvas_item())
-
-
-func _draw_cracks_layer() -> void:
-	if game == null:
-		return
-	for r in game.rigs:
-		if r.state == Rig.State.DIGGING:
-			_draw_cracks(r.dig_cell, clampf(r.dig_t, 0.0, 1.0), r.dig_dir)
-	_crack_batch.flush(cracks.get_canvas_item())
-
-
-## Cracks spreading through a tile as it is drilled, `f` of the way through.
-## Seeded by the cell, so each tile cracks the same way every frame.
-func _draw_cracks(cell: Vector2i, f: float, dir: Vector2i) -> void:
-	var bt := _crack_batch
-	var rect := Rect2(Vector2(cell) * World.TILE, Vector2(World.TILE, World.TILE))
-	bt.rect(rect, Color(0, 0, 0, 0.4 * f))
-	var rng := RandomNumberGenerator.new()
-	rng.seed = cell.x * 73856093 + cell.y * 19349663
-	var origin := rect.get_center() - Vector2(dir) * 15.0
-	var steps := 6
-	for i in 7:
-		var a := Vector2(dir).angle() + rng.randf_range(-1.4, 1.4)
-		var shown := f * steps * rng.randf_range(0.8, 1.3)
-		var p := origin
-		for k in steps:
-			var step := (
-				Vector2.from_angle(a + rng.randf_range(-0.7, 0.7)) * rng.randf_range(3.5, 6.5)
-			)
-			var nxt := (p + step).clamp(rect.position + Vector2(1, 1), rect.end - Vector2(1, 1))
-			if k < shown:
-				bt.line(p + Vector2(0.6, 0.6), nxt + Vector2(0.6, 0.6), Color(1, 1, 1, 0.18), 1.0)
-				bt.line(p, nxt, Color(0.05, 0.03, 0.02, 0.95), 1.6)
-			p = nxt
-	var pulse := 0.25 + 0.25 * sin(t * 24.0)
-	bt.rect_outline(rect.grow(-0.5), Color(1, 0.95, 0.8, pulse), 1.5)
 
 
 ## The link between the rigs as drawn this frame, or a faint dashed line to a
@@ -138,8 +101,9 @@ func _draw_tether() -> void:
 	var a := game.rigs[0]
 	var b := game.rigs[1]
 	var bt := _batch
-	var pa := a.visual_position()
-	var pb := b.visual_position()
+	var view := game.mine_views[0 if a.world == slice else 1]
+	var pa := view.marker_position(a)
+	var pb := view.marker_position(b)
 	var dist := pa.distance_to(pb)
 	if game.linked:
 		var hot := game.bursting()
@@ -183,6 +147,7 @@ func _draw_pings() -> void:
 	for key: String in game.pings:
 		var pg := game.pings[key]
 		var pos := pg.pos
+		var loc := "" if pg.seam == slice.seam else " (%s)" % World.SEAM_NAMES[pg.seam]
 		var col := pg.color
 		var life := pg.t
 		for k in 2:
@@ -194,7 +159,7 @@ func _draw_pings() -> void:
 		draw_string(
 			font,
 			pos + Vector2(-80, -30),
-			"%s: %s" % [key, pg.text],
+			"%s: %s" % [key, pg.text + loc],
 			HORIZONTAL_ALIGNMENT_CENTER,
 			160,
 			13,
@@ -212,14 +177,9 @@ func _draw_boulders() -> void:
 	)
 	for bd in game.boulders:
 		var bp := bd.prev_pos.lerp(bd.pos, frac)
-		if not bd.falling:
+		if not bd.falling and bd.seam == slice.seam:
 			var wob := sin(t * 40.0) * 2.0
 			bt.arc(bp + Vector2(wob, 0), 15.0, 0, TAU, 20, Color(1, 0.85, 0.4, 0.7), 2.0)
-		else:
-			bt.circle(bp, 14.0, Color("2a2522"))
-			bt.circle(bp, 12.5, Color("9a928a"))
-			bt.circle(bp + Vector2(-3, -4), 6.0, Color("b5ada5"))
-			bt.circle(bp + Vector2(4, 5), 5.0, Color("7d766f"))
 
 
 func _draw_lifts() -> void:
@@ -289,37 +249,11 @@ func _draw_magma() -> void:
 	var y := game.magma_visual_y()
 	var x0 := -3.0 * World.TILE
 	var x1 := (World.W + 3.0) * World.TILE
-	var bottom := (game.world.h + 4.0) * World.TILE
 	var bt := _batch
 	for i in 6:
 		bt.rect(
 			Rect2(x0, y - 20.0 - i * 22.0, x1 - x0, 22.0), Color(1.0, 0.45, 0.05, 0.16 - i * 0.025)
 		)
-	var crest := PackedVector2Array()
-	var step := 16.0
-	var x := x0
-	while x <= x1:
-		var wy := y + sin(x * 0.03 + t * 3.0) * 4.0 + sin(x * 0.011 - t * 1.7) * 5.0
-		crest.append(Vector2(x, wy))
-		x += step
-	# The body as a strip of quads hanging from the wavy crest.
-	var body := PackedVector2Array()
-	body.resize((crest.size() - 1) * 6)
-	for i in crest.size() - 1:
-		var a := crest[i]
-		var b := crest[i + 1]
-		var k := i * 6
-		body[k] = a
-		body[k + 1] = b
-		body[k + 2] = Vector2(b.x, bottom)
-		body[k + 3] = a
-		body[k + 4] = Vector2(b.x, bottom)
-		body[k + 5] = Vector2(a.x, bottom)
-	bt.triangles(body, Color(0.86, 0.24, 0.02, 0.93))
-	bt.polyline(crest, Color("ffd166"), 4.0)
-	for i in crest.size():
-		crest[i] += Vector2(0, 9)
-	bt.polyline(crest, Color(1.0, 0.6, 0.1, 0.8), 5.0)
 	bt.flush(get_canvas_item())
 	var dot := TriBatch.dot()
 	for i in 40:
@@ -334,7 +268,7 @@ func _draw_magma() -> void:
 ## Dust drifting through the tunnels (glowing spores in the Hollow). The motes
 ## repeat every MOTE_SPAN pixels of world, so only the blocks in view are drawn.
 func _draw_motes() -> void:
-	var w := game.world
+	var w := slice
 	var spores := w.level > 0
 	var blocks := {}
 	for i in game.cams.size():
