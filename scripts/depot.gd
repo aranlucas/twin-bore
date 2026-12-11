@@ -10,6 +10,7 @@ var _batch := TriBatch.new()
 
 func _ready() -> void:
 	z_index = 1
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR  # for the MSDF font
 
 
 func _process(_dt: float) -> void:
@@ -66,7 +67,7 @@ func _draw() -> void:
 	b.circle(Vector2(x1 - 12, -152), 4.0, Color("ff595e") if _beacon_on else Color("6a040f"))
 	b.flush(get_canvas_item())
 	draw_string(
-		ThemeDB.fallback_font,
+		Game.ui_font(),
 		Vector2(cx - 44, -119),
 		"DEPOT",
 		HORIZONTAL_ALIGNMENT_CENTER,

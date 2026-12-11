@@ -1,8 +1,8 @@
 class_name Overlay
 extends Node2D
-## World-space visuals seen on both screens: the link tether, pings, vault
-## switch beacons, lift pads, falling boulders, the rising magma, and a soft
-## additive glow around everything that shines.
+## World-space visuals seen on both screens: cracks in tiles being drilled,
+## the link tether, pings, vault switch beacons, lift pads, falling boulders,
+## the rising magma, and a soft additive glow around everything that shines.
 
 ## Motes repeat every MOTE_SPAN pixels of world; MOTES of them per block.
 const MOTE_SPAN := 512.0
@@ -12,11 +12,14 @@ var game: Game
 var t := 0.0
 var glow: Node2D
 var glow_tex: GradientTexture2D
+var cracks: Node2D
 var _batch := TriBatch.new()
+var _crack_batch := TriBatch.new()
 
 
 func _ready() -> void:
 	z_index = 15
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR  # for the MSDF font
 	var g := Gradient.new()
 	g.set_color(0, Color(1, 1, 1, 1))
 	g.set_color(1, Color(1, 1, 1, 0))
@@ -36,12 +39,18 @@ func _ready() -> void:
 	glow.material = mat
 	glow.draw.connect(_draw_glow)
 	add_child(glow)
+	cracks = Node2D.new()
+	cracks.z_as_relative = false
+	cracks.z_index = 4  # on the tiles, under the rigs drilling into them
+	cracks.draw.connect(_draw_cracks_layer)
+	add_child(cracks)
 
 
 func _process(dt: float) -> void:
 	t += dt
 	queue_redraw()
 	glow.queue_redraw()
+	cracks.queue_redraw()
 
 
 ## Soft light around every glowing tile either player can see.
@@ -85,6 +94,42 @@ func _draw() -> void:
 	_draw_magma()
 	_draw_vault_switches()
 	_batch.flush(get_canvas_item())
+
+
+func _draw_cracks_layer() -> void:
+	if game == null:
+		return
+	for r in game.rigs:
+		if r.state == Rig.State.DIGGING:
+			_draw_cracks(r.dig_cell, clampf(r.dig_t, 0.0, 1.0), r.dig_dir)
+	_crack_batch.flush(cracks.get_canvas_item())
+
+
+## Cracks spreading through a tile as it is drilled, `f` of the way through.
+## Seeded by the cell, so each tile cracks the same way every frame.
+func _draw_cracks(cell: Vector2i, f: float, dir: Vector2i) -> void:
+	var bt := _crack_batch
+	var rect := Rect2(Vector2(cell) * World.TILE, Vector2(World.TILE, World.TILE))
+	bt.rect(rect, Color(0, 0, 0, 0.4 * f))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = cell.x * 73856093 + cell.y * 19349663
+	var origin := rect.get_center() - Vector2(dir) * 15.0
+	var steps := 6
+	for i in 7:
+		var a := Vector2(dir).angle() + rng.randf_range(-1.4, 1.4)
+		var shown := f * steps * rng.randf_range(0.8, 1.3)
+		var p := origin
+		for k in steps:
+			var step := (
+				Vector2.from_angle(a + rng.randf_range(-0.7, 0.7)) * rng.randf_range(3.5, 6.5)
+			)
+			var nxt := (p + step).clamp(rect.position + Vector2(1, 1), rect.end - Vector2(1, 1))
+			if k < shown:
+				bt.line(p + Vector2(0.6, 0.6), nxt + Vector2(0.6, 0.6), Color(1, 1, 1, 0.18), 1.0)
+				bt.line(p, nxt, Color(0.05, 0.03, 0.02, 0.95), 1.6)
+			p = nxt
+	var pulse := 0.25 + 0.25 * sin(t * 24.0)
+	bt.rect_outline(rect.grow(-0.5), Color(1, 0.95, 0.8, pulse), 1.5)
 
 
 ## The link between the rigs as drawn this frame, or a faint dashed line to a
@@ -133,7 +178,7 @@ func _draw_tether() -> void:
 
 
 func _draw_pings() -> void:
-	var font := ThemeDB.fallback_font
+	var font := Game.ui_font()
 	var bt := _batch
 	for key: String in game.pings:
 		var pg := game.pings[key]
@@ -178,7 +223,7 @@ func _draw_boulders() -> void:
 
 
 func _draw_lifts() -> void:
-	var font := ThemeDB.fallback_font
+	var font := Game.ui_font()
 	var bt := _batch
 	for lift in game.lifts:
 		var lc := game.world.cell_center(lift.cell)

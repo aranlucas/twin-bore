@@ -2,10 +2,11 @@ class_name Screenshot
 extends RefCounted
 ## Screenshot mode: stages a scene, lets it settle and saves the window as a PNG.
 ##   godot --path . --fixed-fps 60 -- --shot=out.png [--scene=NAME] [--tiers=A,B]
-## Scenes: dig (default), sync, surface, magma, gate, arrival, hollow, boss,
-## stun and end, and upgrades / upgrades-fly / upgrades-shaft: a close-up of
-## both rigs (in the open, thrusting, or boxed into one tile with P2 drilling
-## down), with every part at the levels given by --tiers=A,B (default 0,5).
+## Scenes: dig (default), pause (dig behind the pause menu), sync, surface,
+## magma, gate, arrival, hollow, boss, stun and end, and upgrades /
+## upgrades-fly / upgrades-shaft: a close-up of both rigs (in the open,
+## thrusting, or boxed into one tile with P2 drilling down), with every part
+## at the levels given by --tiers=A,B (default 0,5).
 
 const STAGE_FRAME := 2  # the scene is set up once the game has drawn a frame
 const SHOT_FRAME := 110  # and photographed once particles and cameras have settled
@@ -43,7 +44,7 @@ func tick() -> void:
 	var p2 := game.rigs[1]
 	if _frame == STAGE_FRAME:
 		_stage()
-	if scene == "dig":
+	if scene == "dig" or scene == "pause":
 		if _frame == 40:
 			p1.go_down("Out of fuel!")
 			p1.fuel = 0.0
@@ -60,6 +61,8 @@ func tick() -> void:
 		Input.action_press("p2_up")
 	if _frame >= SHOT_FRAME and not _taken:
 		_taken = true
+		if scene == "pause":
+			game.pause_menu.toggle()  # pausing stops these ticks, so shoot this frame
 		await RenderingServer.frame_post_draw
 		game.get_viewport().get_texture().get_image().save_png(path)
 		game.get_tree().quit()
@@ -71,7 +74,7 @@ func _stage() -> void:
 	game.sync_xp = 80
 	game.sync_level = 2
 	game.deepest_row = 60
-	if scene == "dig" or scene == "sync" or scene.begins_with("upgrades"):
+	if scene in ["dig", "pause", "sync"] or scene.begins_with("upgrades"):
 		_stage_pocket()
 		return
 	match scene:

@@ -53,7 +53,8 @@ var _text_color := PackedColorArray()
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	font = ThemeDB.fallback_font
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR  # for the MSDF font
+	font = Game.ui_font()
 	var sh := Shader.new()
 	sh.code = DARK_SHADER
 	dark_mat = ShaderMaterial.new()
@@ -69,11 +70,12 @@ func _ready() -> void:
 	_controls_hint.name = "ControlsHint"
 	_controls_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_controls_hint.text = (
-		"WASD move/dig   F blast/shop/lift   G pass/ping (hold: recall)"
+		"WASD move/dig   F blast/shop/lift   G pass/ping (hold: recall)   Esc pause"
 		if rig.prefix == "p1_"
-		else "Arrows move/dig   / blast/shop/lift   . pass/ping (hold: recall)"
+		else "Arrows move/dig   / blast/shop/lift   . pass/ping (hold: recall)   Esc pause"
 	)
 	_controls_hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
+	_controls_hint.add_theme_font_override("font", font)
 	_controls_hint.resize_font_to_fit = true
 	_controls_hint.maximum_font_size = 12
 	_controls_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

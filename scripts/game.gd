@@ -149,6 +149,8 @@ const BINDINGS: Dictionary[String, Array] = {
 	"new_run": [KEY_N],
 }
 
+static var _font: Font
+
 var bank := START_BANK
 var won := false
 var core_recovered := false
@@ -204,6 +206,8 @@ var pings: Dictionary[String, Ping] = {}
 
 var world: World
 var fx: Fx
+var sfx: Sfx
+var pause_menu: PauseMenu
 var overlay: Overlay
 var gate: Gate
 var rigs: Array[Rig] = []
@@ -294,9 +298,27 @@ class Stats:
 	var time := 0.0
 
 
+## Crisp, scalable UI font (MSDF) so text stays sharp when zoomed or scaled.
+## Whatever draws with it needs linear texture filtering.
+static func ui_font() -> Font:
+	if _font == null:
+		var f := SystemFont.new()
+		f.font_names = PackedStringArray(
+			["Avenir Next", "Helvetica Neue", "Segoe UI", "Arial", "sans-serif"]
+		)
+		f.font_weight = 600
+		f.multichannel_signed_distance_field = true
+		f.msdf_pixel_range = 16
+		f.msdf_size = 48
+		_font = f
+	return _font
+
+
 func _ready() -> void:
 	_setup_input()
 	_parse_args()
+	sfx = Sfx.new()  # before the rigs, which take their drill sound from it
+	add_child(sfx)
 	seed_val = fixed_seed if fixed_seed >= 0 else randi()
 
 	var views := _build_split_screen()
@@ -317,6 +339,9 @@ func _ready() -> void:
 	world.add_child(overlay)
 	fx = Fx.new()
 	world.add_child(fx)
+	pause_menu = PauseMenu.new()
+	pause_menu.game = self
+	add_child(pause_menu)
 
 	_apply_cam_limits()
 	new_contract()
@@ -420,10 +445,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
 		return
+	# Esc and P open the pause menu (PauseMenu), which saves before quitting.
 	match key.physical_keycode:
-		KEY_ESCAPE:
-			save_now()
-			get_tree().quit()
 		KEY_EQUAL, KEY_KP_ADD:
 			set_zoom(zoom + ZOOM_STEP)
 		KEY_MINUS, KEY_KP_SUBTRACT:
@@ -531,6 +554,13 @@ func shake(pos: Vector2, power: float) -> void:
 		var d := rigs[i].position.distance_to(pos)
 		if d < SHAKE_RANGE:
 			shake_amt[i] = maxf(shake_amt[i], power * (1.0 - d / SHAKE_RANGE))
+
+
+## Screen shake on `r`'s own screen only, for what its drill and tracks feel.
+func shake_rig(r: Rig, power: float) -> void:
+	var i := rigs.find(r)
+	if i >= 0:
+		shake_amt[i] = maxf(shake_amt[i], power)
 
 
 ## Black-out amount for the level change, 0..1..0.
@@ -859,6 +889,7 @@ func add_xp(amount: int) -> void:
 		say_all("SYNC LEVEL %d - %s: %s" % [sync_level, perk["name"], perk["effect"]], 4.5)
 		for r in rigs:
 			fx.burst(r.position, Color("c77dff"), 30, 200.0)
+		sfx.play("level")
 
 
 ## `helper` gets `downed` back on its tracks and gives it some of its own fuel.
@@ -870,6 +901,7 @@ func rescue(helper: Rig, downed: Rig) -> void:
 	downed.say("%s got you back up!" % helper.label, 3.0)
 	fx.burst(downed.position, Color("80ed99"), 30, 180.0)
 	fx.ring(downed.position, Color("80ed99"), 70.0)
+	sfx.play("revive")
 	stats.rescues += 1
 	add_xp(25)
 
@@ -951,6 +983,7 @@ func sell_cargo(r: Rig) -> void:
 	if n > 0:
 		_pay(r, total)
 		fx.text(r.position + Vector2(0, -34), "+$" + fmt(total), Color("ffd166"))
+		sfx.play("coin", r.label)
 		var note := _sale_note(r, anchor_pct, bonus, by_lift)
 		r.say("Sold %d ore for $%s%s" % [n, fmt(total), note])
 		if anchor_pct > 0:
@@ -1440,6 +1473,20 @@ func rank() -> String:
 	return "DEEP DELVERS"
 
 
+## Feedback when a rig drills through a tile: a flash, flying chunks, glints
+## for ore, a shake of that player's screen and a crunch.
+func tile_broken(r: Rig, cell: Vector2i, t: int) -> void:
+	var center := world.cell_center(cell)
+	var base := World.BASE_COLOR[t]
+	fx.flash(Rect2(Vector2(cell) * World.TILE, Vector2(World.TILE, World.TILE)))
+	fx.chunks(center, base, 7)
+	fx.burst(center, base.lightened(0.2), 8, 150.0)
+	if world.is_ore(t):
+		fx.sparkle(center, World.GEM_COLOR[t], 6)
+	shake_rig(r, 2.5 + world.hardness(t) * 0.6)
+	sfx.play("break", r.label, randf_range(0.9, 1.15) - world.hardness(t) * 0.05, -3.0)
+
+
 ## A blast charge: clears the 3x3 around `center`, scoops its ore into `by`'s
 ## cargo, hurts the partner if they are close and sets off any gas it touches.
 func explode(center: Vector2i, by: Rig) -> void:
@@ -1448,6 +1495,7 @@ func explode(center: Vector2i, by: Rig) -> void:
 	fx.burst(origin, Color("fb5607"), 20, 160.0)
 	fx.ring(origin, Color("ffd166"), 64.0)
 	shake(origin, 9.0)
+	sfx.play("boom", by.label)
 	if warden != null:
 		warden.blast_hit(origin, by)
 	var gas: Array[Vector2i] = []
@@ -1475,6 +1523,7 @@ func explode(center: Vector2i, by: Rig) -> void:
 ## Ignites a gas pocket: every connected gas cell bursts, flattening the
 ## 3x3 around it (ore included) and hurting nearby rigs.
 func gas_blast(start: Vector2i) -> void:
+	sfx.play("boom", "", 0.8)
 	var queue: Array[Vector2i] = [start]
 	var seen := {start: true}
 	var centers: Array[Vector2] = []
