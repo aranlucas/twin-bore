@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lints every GDScript file. Needs Godot 4.8 RC 2 and gdtoolkit 4.5 (`pip install "gdtoolkit==4.5.*"`)
+# Lints every GDScript file. Needs Godot 4.8 and gdtoolkit 4.5 (`pip install "gdtoolkit==4.5.*"`)
 # on PATH. Run from anywhere:
 #   tools/lint.sh          check formatting, gdlint rules and Godot's warnings
 #   tools/lint.sh --fix    reformat with gdformat first
