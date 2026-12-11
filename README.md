@@ -14,7 +14,7 @@ The run has three acts:
 
 ## Run
 
-1. Install the standard build of [Godot 4.8 RC 2](https://godotengine.org/download/archive/4.8-rc2/), the version used by CI. To export locally, install the matching export templates from the same page.
+1. Install the standard build of [Godot 4.8](https://godotengine.org/download/archive/4.8-stable/), the version used by CI. To export locally, install the matching export templates from the same page.
 2. Open `project.godot` in the editor and press **F5**, or run from a terminal:
 
    ```sh
