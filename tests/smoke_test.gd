@@ -659,21 +659,48 @@ func _test_vault() -> void:
 	check(not p2.cargo.is_empty(), "rig can drive into an opened vault and drill the treasure")
 
 
+## Stop on the ride tick, before the next movement update can hide stale station flags.
+func _ride_until_teleport() -> void:
+	var start := p1.position
+	Input.action_press("p1_action")
+	for i in 4:
+		await physics_frame
+		if p1.position.distance_to(start) > World.TILE:
+			break
+	Input.action_release("p1_action")
+
+
 ## The lift station of the vault opened above, and the relic inside it.
 func _test_lifts_and_relics() -> void:
 	var v := world.vaults[0]
 	var lift := v.lift
 	world.set_tile(lift, World.LIFT)  # the treasure check above paved over it
-	p1.position = world.cell_center(lift + Vector2i.UP)
-	p1.velocity = Vector2.ZERO
-	p1.cargo.assign([World.RUSTITE])
+	var pad := world.cell_center(lift + Vector2i.UP)
+	p2.arrive(pad)
 	await frames(10)
-	check(p1.at_lift, "a rig on the pad is at the lift station")
+	check(game.huds[0]._partner_status() == "LIFT", "P1 sees P2 waiting at the lift")
+	p1.arrive(pad)
+	p1.cargo.assign([World.RUSTITE])
+	for i in 10:
+		await physics_frame
+		if p1.on_floor:
+			break
+	p2.arrive(p2.spawn_pos)
+	check(
+		not p2.at_lift and game.huds[0]._partner_status() != "LIFT",
+		"resetting P2 clears the old station immediately"
+	)
+	check(p1.at_lift, "the lift is available on the landing tick")
 	check(
 		game.huds[1]._partner_status() == "LIFT" and game.huds[0]._lift_prompt().contains("[F]"),
 		"P2 sees P1 at the lift and P1 sees the ride key"
 	)
-	await tap("p1_action")
+	await frames(1)
+	await _ride_until_teleport()
+	check(
+		not p1.at_lift and game.huds[1]._partner_status() != "LIFT",
+		"both views drop the lift prompt and status on departure"
+	)
 	await frames(30)
 	check(
 		p1.at_depot and p1.cargo.is_empty(),
@@ -682,8 +709,12 @@ func _test_lifts_and_relics() -> void:
 	await tap("p1_action")
 	await tap("p1_up")
 	check(game.menu_items(p1)[p1.menu_index].id == "lift:0", "the depot menu lists the lift")
-	await tap("p1_action")
-	await frames(5)
+	await _ride_until_teleport()
+	check(
+		not p1.at_depot and game.huds[1]._partner_status() != "DEPOT",
+		"both views drop the depot status when the return ride starts"
+	)
+	await frames(8)
 	check(
 		world.cell_of(p1.position) == lift + Vector2i.UP and p1.state == Rig.State.NORMAL,
 		"the depot lift rides back down to the station"

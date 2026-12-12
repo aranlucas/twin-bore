@@ -142,7 +142,7 @@ Coding agents get Godot and game-design reference skills from `.claude/skills/` 
 godot --headless --path . --script res://tests/smoke_test.gd
 ```
 
-The test runs 156 checks in about a minute, driving both players through the real input actions. It covers movement across seams, independent camera tracking, legacy saves, drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow, the tow fee and Guardian Link, the anchor bonus, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, drilling feedback (sound and shake), the pause menu, saving and continuing a run, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
+The test runs 160 checks in about a minute, driving both players through the real input actions. It covers movement across seams, independent camera tracking, legacy saves, drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow, the tow fee and Guardian Link, the anchor bonus, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, drilling feedback (sound and shake), the pause menu, saving and continuing a run, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
 
 To look at a scene without playing to it, run windowed with a staged screenshot:
 
