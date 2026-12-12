@@ -2,7 +2,8 @@
 # These checks play through one continuous run, from spawn to the Warden.
 extends SceneTree
 ## Headless gameplay test, driven through the real input actions:
-##   godot --headless --path . --script res://tests/smoke_test.gd
+##   godot --headless --path . --fixed-fps 66 --script res://tests/smoke_test.gd
+## Omit --fixed-fps 66 to run in real time.
 
 const SAVE_PATH := "user://smoke_test_save.dat"
 
@@ -111,9 +112,14 @@ func _run() -> void:
 	await _test_warden()
 
 	SaveGame.erase(SAVE_PATH)
-	# Let the audio mixer release the last playback before the test exits.
 	game.queue_free()
-	await create_timer(0.15).timeout
+	await game.tree_exited
+	# The mixer runs in real time even with --fixed-fps. Keep processing frames
+	# while it releases the last playbacks.
+	var mixer_deadline := Time.get_ticks_msec() + 150
+	while Time.get_ticks_msec() < mixer_deadline:
+		OS.delay_msec(5)
+		await process_frame
 	print("DONE  failures=%d" % failures)
 	quit(1 if failures > 0 else 0)
 

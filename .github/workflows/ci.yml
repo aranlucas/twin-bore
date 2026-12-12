@@ -33,7 +33,8 @@ jobs:
         run: godot --headless --path . --import
 
       - name: Run smoke test
-        run: godot --headless --path . --script res://tests/smoke_test.gd
+        # At 66 fps the interpolation check samples positions between 60 Hz physics ticks.
+        run: godot --headless --path . --fixed-fps 66 --script res://tests/smoke_test.gd
 
   lint:
     name: Lint
