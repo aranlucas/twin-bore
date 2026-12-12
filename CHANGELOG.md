@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.0](https://github.com/aranlucas/twin-bore/compare/v1.0.0...v1.1.0) (2026-12-11)
+
+
+### Features
+
+* add a pause menu, synthesized sound and drilling feedback ([#14](https://github.com/aranlucas/twin-bore/issues/14)) ([0647a6e](https://github.com/aranlucas/twin-bore/commit/0647a6ed747a29a519ed393d9ba4e5f8f315a9df))
+* bring Twin Bore to 3D with three playable mining seams ([#16](https://github.com/aranlucas/twin-bore/issues/16)) ([40f8b86](https://github.com/aranlucas/twin-bore/commit/40f8b869ca5c2b7ea0e990c6335f6d5b0ff2e292))
+* update to Godot 4.8 RC 2 ([#12](https://github.com/aranlucas/twin-bore/issues/12)) ([df21fd9](https://github.com/aranlucas/twin-bore/commit/df21fd91226046fe12648222bd8794a02ef7d05b))
+
 ## 1.0.0 (2026-12-02)
 
 
