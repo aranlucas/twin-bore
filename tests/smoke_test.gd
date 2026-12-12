@@ -151,6 +151,14 @@ func _test_seams() -> void:
 		p1.world == back and p2.world == middle,
 		"the two players travel independently between seams"
 	)
+	var load_before := p1.cargo.duplicate()
+	p1.cargo.resize(p1.cargo_cap())
+	p1.cargo.fill(World.BLUECAP)
+	check(
+		game.huds[1]._partner_status() == "FULL" and game.huds[0]._partner_status() == "",
+		"only P2 sees P1's full hold warning across seams"
+	)
+	p1.cargo.assign(load_before)
 	var a := game.mine_views[0]
 	var b := game.mine_views[1]
 	check(
@@ -479,12 +487,21 @@ func _test_downed_and_rescue() -> void:
 	p2.fuel = 0.05
 	await frames(10)
 	check(p2.state == Rig.State.DOWNED, "rig goes down far from partner")
+	check(
+		(
+			game.huds[0]._partner_status() == "DOWN 20s"
+			and game.huds[0]._anchor_line() == ""
+			and game.huds[1]._anchor_line() == ""
+		),
+		"P1 sees P2's tow countdown and neither rig advertises an anchor while down"
+	)
 	p2.down_timer = 0.3
 	await frames(40)
 	check(
 		p2.state == Rig.State.NORMAL and p2.cargo.is_empty() and p2.at_depot,
 		"downed rig is towed onto the depot pad when nobody comes, cargo lost"
 	)
+	check(game.huds[0]._partner_status() == "DEPOT", "the tow replaces P2's countdown with DEPOT")
 
 	var bank_before_tows := game.bank
 	game.bank = 20000
@@ -565,7 +582,12 @@ func _test_anchor_bonus() -> void:
 	place(p2, Vector2i(30, 100))
 	await frames(5)
 	var bank_lift := game.bank
+	check(not game.huds[0]._lift_prompt().contains("%"), "no lift penalty for an empty hold")
 	p1.cargo.assign([World.GLIMMER])
+	check(
+		game.huds[0]._lift_prompt().contains("+40%"),
+		"the lift quotes the current hand-haul bonus before the ride"
+	)
 	game.ride_lift_up(p1)
 	await frames(40)  # the lift sets the rig down just above the pad
 	check(game.bank == bank_lift + 260, "ore that rode a lift up sells without the anchor bonus")
@@ -647,6 +669,10 @@ func _test_lifts_and_relics() -> void:
 	p1.cargo.assign([World.RUSTITE])
 	await frames(10)
 	check(p1.at_lift, "a rig on the pad is at the lift station")
+	check(
+		game.huds[1]._partner_status() == "LIFT" and game.huds[0]._lift_prompt().contains("[F]"),
+		"P2 sees P1 at the lift and P1 sees the ride key"
+	)
 	await tap("p1_action")
 	await frames(30)
 	check(
@@ -747,6 +773,13 @@ func _test_awakening() -> void:
 	check(not game.magma_active, "the magma sleeps until the Core is lifted")
 	p1.carrying_core = true
 	game.core_taken(p1)
+	check(
+		(
+			game.huds[1]._partner_status() == "CORE"
+			and not game.huds[0]._lift_prompt().contains("[F]")
+		),
+		"P2 sees the Core carrier and P1 is never offered a lift with the Core"
+	)
 	var magma0 := game.magma_y
 	await frames(30)
 	check(game.magma_active and game.magma_y < magma0, "lifting the Core starts the magma rising")

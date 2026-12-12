@@ -5,6 +5,8 @@ extends Control
 ## health bar, title cards and the end screen.
 
 const MAX_LIGHTS := 32
+const LOW_FUEL := 0.25
+const LOW_HULL := 0.3
 const DARK_SHADER := """
 shader_type canvas_item;
 // xy = screen position, z = radius, w = strength
@@ -171,6 +173,7 @@ func _draw() -> void:
 	_draw_locators(sz)
 	_draw_depth_map(sz)
 	_draw_gauges()
+	_draw_partner()
 	_draw_team(sz)
 	_draw_warden_bar(sz)
 	_draw_prompt(sz)
@@ -228,12 +231,18 @@ func _draw_prompt(sz: Vector2) -> void:
 			Color("e0aaff")
 		)
 	elif rig.at_lift and rig.state == Rig.State.NORMAL:
-		_center_text(
-			sz.y - 70,
-			"LIFT STATION  -  press [%s] to ride up to the depot" % rig.action_key,
-			16,
-			Color("80ed99")
-		)
+		_center_text(sz.y - 70, _lift_prompt(), 16, Color("80ed99"))
+
+
+## The anchor depends on where the partner stays until the sale.
+func _lift_prompt() -> String:
+	if rig.carrying_core:
+		return "The Core can't ride the lift. Haul it up together!"
+	var prompt := "LIFT  [%s] to depot" % rig.action_key
+	var pct := roundi(game.anchor_bonus(rig) * 100.0)
+	if pct > 0 and not rig.cargo.is_empty():
+		prompt += "  ·  +%d%% anchor only by hand" % pct
+	return prompt
 
 
 ## What happened and what to do about it, for a rig that is down.
@@ -364,17 +373,17 @@ func _draw_gauges() -> void:
 	_bar(
 		Rect2(22, 44, 212, 16),
 		fr,
-		Color("ffb703") if fr > 0.25 else Color("e63946"),
+		Color("ffb703") if fr > LOW_FUEL else Color("e63946"),
 		"FUEL  %d / %d" % [int(rig.fuel), int(rig.max_fuel())],
-		fr <= 0.25
+		fr <= LOW_FUEL
 	)
 	var hr := rig.hull / rig.max_hull()
 	_bar(
 		Rect2(22, 66, 212, 16),
 		hr,
-		Color("52b788") if hr > 0.3 else Color("e63946"),
+		Color("52b788") if hr > LOW_HULL else Color("e63946"),
 		"HULL  %d / %d" % [int(rig.hull), int(rig.max_hull())],
-		hr <= 0.3
+		hr <= LOW_HULL
 	)
 	var full := rig.cargo.size() >= rig.cargo_cap()
 	_text(
@@ -401,6 +410,56 @@ func _draw_gauges() -> void:
 	_text(Vector2(22, 140), "Charges: %d" % rig.charges, 14, Color("e0e1dd"))
 	if rig.recall_cd > 0.0:
 		_text(Vector2(118, 140), "recall %ds" % ceili(rig.recall_cd), 12, Color("c77dff"))
+
+
+## Keep the other rig's vital signs in sight even across seams. During a
+## rescue, replace them with the time remaining and progress toward revival.
+func _draw_partner() -> void:
+	var p := rig.partner()
+	var down := p.state == Rig.State.DOWNED
+	var alert := Color("ff796b")
+	var normal := Color("e0e1dd")
+	_panel(Rect2(10, 157, 236, 47))
+	_b.rect(Rect2(10, 164, 3, 33), p.body_color)
+	_text(Vector2(22, 176), p.label, 15, p.body_color.lightened(.25))
+	var location := "%s  ·  %d m" % [World.SEAM_NAMES[p.world.seam], game.depth_m(p.position)]
+	_text(Vector2(51, 176), location, 13, normal)
+	var status := _partner_status()
+	var color := alert if down or status == "FULL" else Color("ffd166")
+	if status != "":
+		_queue_text(Vector2(156, 176), status, HORIZONTAL_ALIGNMENT_RIGHT, 78, 12, color)
+	if down:
+		var tip := "Move close to revive"
+		if rig.state == Rig.State.DOWNED:
+			tip = "Both rigs down"
+		elif p.rescue_t > 0.0 and rig.distance_to_rig(p) < Rig.RESCUE_RANGE:
+			_bar(Rect2(22, 182, 212, 16), p.rescue_t / Rig.RESCUE_TIME, Color("52b788"), "", false)
+			tip = "Stay close to revive"
+		_text(Vector2(22, 195), tip, 12, Color.WHITE)
+		return
+	var fuel := p.fuel / p.max_fuel()
+	var hull := p.hull / p.max_hull()
+	var ore := "Ore %d/%d" % [p.cargo.size(), p.cargo_cap()]
+	_text(
+		Vector2(22, 195), "Fuel %d%%" % ceili(fuel * 100), 12, alert if fuel <= LOW_FUEL else normal
+	)
+	_text(
+		Vector2(97, 195), "Hull %d%%" % ceili(hull * 100), 12, alert if hull <= LOW_HULL else normal
+	)
+	_text(Vector2(170, 195), ore, 12, alert if p.cargo.size() >= p.cargo_cap() else normal)
+
+
+func _partner_status() -> String:
+	var p := rig.partner()
+	if p.state == Rig.State.DOWNED:
+		return "DOWN %ds" % ceili(p.down_timer)
+	if p.carrying_core:
+		return "CORE"
+	if p.at_depot:
+		return "DEPOT"
+	if p.at_lift:
+		return "LIFT"
+	return "FULL" if p.cargo.size() >= p.cargo_cap() else ""
 
 
 ## Show both rigs' depth and the material directly in front of or behind us.
@@ -536,7 +595,7 @@ func _draw_relic_sockets(x: float) -> void:
 ## "unlinked": the upper rig reads what its ore would sell for, the lower rig what it is
 ## holding open for its partner.
 func _anchor_line() -> String:
-	if game.linked:
+	if game.linked or rig.state == Rig.State.DOWNED or rig.partner().state == Rig.State.DOWNED:
 		return ""
 	var p := rig.partner()
 	if rig.position.y < p.position.y:
@@ -549,7 +608,7 @@ func _anchor_line() -> String:
 ## A strip down the left edge: the whole level at a glance.
 func _draw_depth_map(sz: Vector2) -> void:
 	var w := game.world
-	var top := 176.0
+	var top := 224.0
 	var bot := sz.y - 44.0
 	var x := 16.0
 	var span := bot - top
@@ -710,7 +769,9 @@ func _draw_locators(sz: Vector2) -> void:
 
 func _edge_marker(sz: Vector2, world_pos: Vector2, col: Color, txt: String, blink: bool) -> void:
 	var sp := to_screen(world_pos)
-	var inset := Rect2(Vector2(40, 200), sz - Vector2(68, 250))
+	# Leave the lift decision clear when the partner is far below the station.
+	var bottom := 106 if rig.at_lift else 50
+	var inset := Rect2(Vector2(40, 222), sz - Vector2(68, 222 + bottom))
 	if Rect2(Vector2.ZERO, sz).grow(-8).has_point(sp):
 		return
 	var dir := (sp - sz * 0.5).normalized()

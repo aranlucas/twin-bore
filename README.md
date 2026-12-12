@@ -48,6 +48,7 @@ The depot, vaults, lifts, Gate and Warden are on the **front seam**. The origina
 
 ## Playing together
 
+- **Partner status:** Below your gauges, check your partner’s seam, depth, fuel, hull and cargo. The strip flags a full hold, a stop at a lift or the depot, and who has the Core. If your partner goes down, it shows their tow countdown and your rescue progress.
 - **Link:** when the rigs are within 6 tiles of each other, a tether connects them. While linked, every tile you drill earns **Sync XP**, and double if your partner finished a tile in the last second and a half (a **tandem** dig). Hand-offs, rescues, finished orders, opened vaults, relics and the Warden's shields earn more. Each Sync level unlocks a team perk, and every perk except Recall works only while you're linked:
 
   | Sync | Perk | Effect |
@@ -79,7 +80,7 @@ The depot, vaults, lifts, Gate and Warden are on the **front seam**. The origina
 - **The Ancient Core** sits in the bottom vault. It's too heavy to lift well alone, so a rig carrying it only gets full thrust while linked. Lifting it starts the **magma** rising from below. It speeds up as it climbs, burns any rig it reaches, and stops just under the surface. If the carrier gets towed, the Core sinks back into its vault and the magma drains away, so you can try again.
 - **The Gate** stands at the right-hand end of the Crust's surface. It's dead until the Core is home. Then both rigs stand on its pads for a moment to descend. There is no way back, so sell up first.
 - **The Warden** sleeps in a hall at the bottom of the Hollow, behind a gate that opens like a vault. Two of the four floor switches light up; while both rigs stand on them the shield drops and the Warden falls stunned for 9 seconds. Drive into it to grind it down with your drills, and set blast charges next to it for big hits. Shielded, it fires beams down the columns you're standing in (move out of the red line) and, from the second shield on, slams out shockwaves along the floor (thrust over them). If nobody is left standing in the hall it powers down and repairs the shield it was on.
-- **Anchor bonus:** splitting up pays, too. Ore you haul up by hand sells for +10% for every 100 m your partner is holding at when you sell, up to double at 1,000 m. Ore that rides a lift up sells at the normal price. Depth counts from the surface of the level you're in, and a downed partner is no anchor. The rig that stays below gives up the link's perks, Sync XP and Burst charge for the trip and has nobody close enough to revive it. Once you're apart, the team panel shows the bonus where it normally says `unlinked`.
+- **Anchor bonus:** splitting up pays, too. Ore you haul up by hand sells for +10% for every 100 m your partner is holding at when you sell, up to double at 1,000 m. Ore that rides a lift up sells at the normal price. With ore aboard, the lift prompt shows the current bonus you could earn by hauling it up yourself. Depth counts from the surface of the level you're in, and a downed partner is no anchor. The rig that stays below gives up the link's perks, Sync XP and Burst charge for the trip and has nobody close enough to revive it. Once you're apart, the team panel shows the bonus where it normally says `unlinked`.
 - **Friendly rivalry:** the team panel tracks how much each player has earned and marks the leader with `*`.
 
 ## Saving
@@ -141,7 +142,7 @@ Coding agents get Godot and game-design reference skills from `.claude/skills/` 
 godot --headless --path . --script res://tests/smoke_test.gd
 ```
 
-The test runs 149 checks in about a minute, driving both players through the real input actions. It covers movement across seams, independent camera tracking, legacy saves, drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow, the tow fee and Guardian Link, the anchor bonus, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, drilling feedback (sound and shake), the pause menu, saving and continuing a run, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
+The test runs 156 checks in about a minute, driving both players through the real input actions. It covers movement across seams, independent camera tracking, legacy saves, drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow, the tow fee and Guardian Link, the anchor bonus, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, drilling feedback (sound and shake), the pause menu, saving and continuing a run, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
 
 To look at a scene without playing to it, run windowed with a staged screenshot:
 
@@ -149,7 +150,7 @@ To look at a scene without playing to it, run windowed with a staged screenshot:
 godot --path . --fixed-fps 60 -- --shot=/tmp/out.png --scene=boss
 ```
 
-`--fixed-fps 60` advances the game by exactly one sixtieth of a second per frame, so the staging doesn't depend on how fast the window renders. Scenes are `dig`, `pause`, `sync`, `surface`, `seams`, `magma`, `gate`, `arrival`, `hollow`, `boss`, `stun` and `end`. `upgrades`, `upgrades-fly` and `upgrades-shaft` show both rigs close up (in the open, thrusting, or boxed into one tile) with every part at the levels given by `--tiers=A,B` (0 to 5, one per rig). To replay a particular world, pass `-- --seed=N` to the game or to the test.
+`--fixed-fps 60` advances the game by exactly one sixtieth of a second per frame, so the staging doesn't depend on how fast the window renders. Scenes are `dig`, `pause`, `sync`, `surface`, `seams`, `haul` (P2 at a lift while P1 holds deep in another seam), `magma`, `gate`, `arrival`, `hollow`, `boss`, `stun` and `end`. `upgrades`, `upgrades-fly` and `upgrades-shaft` show both rigs close up (in the open, thrusting, or boxed into one tile) with every part at the levels given by `--tiers=A,B` (0 to 5, one per rig). To replay a particular world, pass `-- --seed=N` to the game or to the test.
 
 ## Performance
 
