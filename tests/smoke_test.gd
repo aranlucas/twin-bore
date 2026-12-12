@@ -212,18 +212,24 @@ func _test_seams() -> void:
 	await tap("p2_near")
 	await frames(16)
 	check(p2.world == world, "P2 returns to the front")
-	before["version"] = 1
-	before.erase("rear_grids")
-	before["boulders"] = []
-	for data: Dictionary in before["rigs"]:
-		data.erase("seam")
-	SaveGame.write(SAVE_PATH, before)
+	SaveGame.write(SAVE_PATH, _single_seam_save(before))
 	SaveGame.restore(game, SaveGame.read(SAVE_PATH))
 	await frames(8)
 	check(
 		p1.world == world and p2.world == world and p1.cargo.is_empty(),
 		"an original save loads on the front seam"
 	)
+
+
+## A v1 fixture with just the front seam and no wobbling boulders.
+func _single_seam_save(run: Dictionary) -> Dictionary:
+	var legacy := run.duplicate(true)
+	legacy["version"] = 1
+	legacy.erase("rear_grids")
+	legacy["boulders"] = []
+	for data: Dictionary in legacy["rigs"]:
+		data.erase("seam")
+	return legacy
 
 
 ## Rigs move at 60 Hz but are drawn every frame, between their last two ticks.
@@ -945,7 +951,10 @@ func _test_saving() -> void:
 	world.set_tile(dug + Vector2i.UP, World.STONE)
 	world.set_tile(dug, World.AIR)
 	game.open_vault(world.vaults[0])
+	place(p1, Vector2i(24, 100))
 	place(p2, Vector2i(14, 100))
+	p1.charges = 2
+	p2.charges = 2
 	var dig_cell := Vector2i(14, 101)
 	p2.state = Rig.State.DIGGING
 	p2.dig_cell = dig_cell
@@ -963,7 +972,8 @@ func _test_saving() -> void:
 	var fb := Game.Boulder.new(fall_cell, world.cell_center(fall_cell) + Vector2(0, 12), 0.0)
 	fb.falling = true
 	game.boulders.append(fb)
-	check(SaveGame.write(SAVE_PATH, SaveGame.snapshot(game)), "the Hollow saves to disk")
+	var hollow := SaveGame.snapshot(game)
+	check(SaveGame.write(SAVE_PATH, hollow), "the Hollow saves to disk")
 
 	game.bank = 0
 	p1.levels["drill"] = 0
@@ -1000,12 +1010,17 @@ func _test_saving() -> void:
 		"the Warden comes back asleep"
 	)
 
+	await _test_continue_input(hollow)
+	SaveGame.restore(game, hollow)
 	game.bank = 4242
+	p1.charges = 0
+	p1.msg_t = 0.0
 	check(game.save_now(), "the game saves itself")
 	game.bank = 0
 	check(game.offer_continue() and game.frozen(), "a save on disk offers Continue")
 	await tap("p1_action")
 	check(game.bank == 4242 and not game.frozen(), "Continue restores the run")
+	check(p1.msg_t == 0.0, "Continue with no charges shows no out-of-charges warning")
 	game.save_now()
 	game.offer_continue()
 	await tap("new_run")
@@ -1013,6 +1028,55 @@ func _test_saving() -> void:
 		not FileAccess.file_exists(SAVE_PATH) and not game.frozen() and game.bank == 4242,
 		"New run deletes the save and leaves the game behind the prompt alone"
 	)
+
+
+## Both rigs have a blast ready. Inspect the accepting tick before gravity
+## can move P2 from the safe point of the interrupted dig.
+func _test_continue_input(hollow: Dictionary) -> void:
+	var saved_bank: int = hollow["bank"]
+	for data: Dictionary in [_single_seam_save(hollow), hollow]:
+		check(SaveGame.write(SAVE_PATH, data), "v%d Continue fixture saves" % data["version"])
+		for r in game.rigs:
+			var label := "v%d %s Continue" % [data["version"], r.label]
+			var action := r.prefix + "action"
+			game.bank = 0
+			game.shake_amt.fill(0.0)
+			check(game.offer_continue() and game.frozen(), label + " offers the run")
+			Input.action_press(action)
+			await frames(2)
+			var restored := SaveGame.snapshot(game)
+			check(
+				(
+					not game.frozen()
+					and game.bank == saved_bank
+					and game.card_title == "RUN RESUMED"
+					and game.card_sub == game.continue_summary
+				),
+				label + " resumes the run and shows its card"
+			)
+			var mine_intact: bool = world.grid == data["grid"]
+			if data.has("rear_grids"):
+				mine_intact = mine_intact and restored["rear_grids"] == data["rear_grids"]
+			check(mine_intact, label + " leaves the saved seams intact")
+			var rigs_intact: bool = restored["rigs"] == hollow["rigs"]
+			check(
+				rigs_intact and p1.state == Rig.State.NORMAL and p2.state == Rig.State.NORMAL,
+				label + " preserves both rigs' safe positions and inventory"
+			)
+			check(game.shake_amt == [0.0, 0.0], label + " causes no camera shake")
+			var floor_cell := world.cell_of(r.position) + Vector2i.DOWN
+			await physics_frame
+			Input.action_release(action)
+			await physics_frame
+			check(
+				r.charges == 2 and world.get_tile(floor_cell) == World.STONE,
+				label + " does not fire while held or on release"
+			)
+			await tap(action)
+			check(
+				r.charges == 1 and world.get_tile(floor_cell) == World.AIR,
+				label + " lets the next press fire one charge"
+			)
 
 
 ## The whole fight, from its gate to the end screen.
