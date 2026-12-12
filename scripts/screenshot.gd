@@ -2,7 +2,7 @@ class_name Screenshot
 extends RefCounted
 ## Screenshot mode: stages a scene, lets it settle and saves the window as a PNG.
 ##   godot --path . --fixed-fps 60 -- --shot=out.png [--scene=NAME] [--tiers=A,B]
-## Scenes: dig (default), pause (dig behind the pause menu), sync, surface, seams,
+## Scenes: dig (default), pause (dig behind the pause menu), sync, surface, seams, haul,
 ## magma, gate, arrival, hollow, boss, stun and end, and upgrades /
 ## upgrades-fly / upgrades-shaft: a close-up of both rigs (in the open,
 ## thrusting, or boxed into one tile with P2 drilling down), with every part
@@ -80,6 +80,8 @@ func _stage() -> void:
 		_stage_pocket()
 		return
 	match scene:
+		"haul":
+			_stage_haul()
 		"seams":
 			_stage_seams()
 		"surface":
@@ -121,6 +123,31 @@ func _stage_seams() -> void:
 	game.rigs[0].position = game.world.cell_center(cell + Vector2i.LEFT)
 	game.rigs[1].position = game.world.cell_center(cell + Vector2i.RIGHT)
 	game.rigs[1].world = game.seams[1]
+
+
+## P2 weighs a lift ride against the anchor P1 is holding in another seam.
+func _stage_haul() -> void:
+	var p1 := game.rigs[0]
+	var p2 := game.rigs[1]
+	var v := game.world.vaults[0]
+	game.open_vault(v)
+	p2.position = game.world.cell_center(v.lift + Vector2i.UP)
+	p2.cargo.assign([World.GLIMMER, World.RUSTITE, World.BLUECAP])
+	p1.world = game.seams[1]
+	var c := Vector2i(20, 100)
+	for dx in range(-2, 3):
+		var cell := c + Vector2i(dx, 0)
+		p1.world.set_tile(cell, World.AIR)
+		p1.world.set_tile(cell + Vector2i.UP, World.AIR)
+		p1.world.set_tile(cell + Vector2i.DOWN, World.STONE)
+	p1.position = p1.world.cell_center(c)
+	p1.cargo.resize(p1.cargo_cap())
+	p1.cargo.fill(World.BLUECAP)
+	p1.fuel = 22.0
+	p1.hull = 30.0
+	game.deepest_row = c.y
+	for r in game.rigs:
+		r.msg_t = 0.0
 
 
 func _stage_surface() -> void:
