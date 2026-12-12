@@ -1,7 +1,7 @@
 ---
 name: godot-gdscript-headless-testing
 description: >
-  Runs Godot 4.7 GDScript tests with godot --headless and a SceneTree runner that exits non-zero
+  Runs Godot 4.8 GDScript tests with godot --headless and a SceneTree runner that exits non-zero
   on failure, so CI can gate merges. Owns Godot tests in CI. Use for GitHub Actions jobs or a
   headless run that hangs or exits 0 despite SCRIPT ERROR lines. Not for export in CI
   (`godot-export`), GDScript language (`godot-gdscript`) or Unity tests
@@ -11,7 +11,7 @@ description: >
 # Godot GDScript headless testing (4.x)
 
 Run GDScript tests from a terminal or CI and get a process exit code that means something.
-Targets the **Godot 4.7** CLI; `--headless` is built into every 4.x editor binary.
+Targets the **Godot 4.8** CLI; `--headless` is built into every 4.x editor binary.
 
 The one rule behind most of this skill: **Godot's exit code only reflects what your runner
 passes to `quit()`.** Script errors, `push_error()` and failed `assert()` calls do not make
@@ -168,8 +168,7 @@ The `run:` step fails on a non-zero exit code by itself; the discipline lives in
 Last verified: 2026-11-30 with a Godot 4.7.2 headless binary (every behaviour above was
 reproduced) and the 4.7.2 CLI help.
 
-- Godot 4.7.2 (August 2026) is the current stable release; 4.8 is at release candidate
-  (RC 1, 2026-11-27).
+- Twin Bore local update: use [Godot 4.8 stable](https://godotengine.org/download/archive/4.8-stable/) and matching templates.
 - Sources: [Godot releases](https://github.com/godotengine/godot/releases),
   [Command line tutorial](https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html),
   [main.cpp @ 4.7.2](https://github.com/godotengine/godot/blob/4.7.2-stable/main/main.cpp).

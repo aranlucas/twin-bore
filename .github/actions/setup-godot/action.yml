@@ -3,7 +3,7 @@ description: Install the official Linux Godot editor on PATH as `godot`, and opt
 
 inputs:
   version:
-    description: Full Godot build tag, e.g. 4.8-rc2 or 4.7.2-stable.
+    description: Full Godot build tag, e.g. 4.8-stable.
     required: true
   templates:
     description: Also install the export templates for Windows, Linux, macOS and Web.
@@ -18,39 +18,58 @@ runs:
       env:
         VERSION: ${{ inputs.version }}
       run: |
+        [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?-stable$ ]] || {
+          echo "::error::Expected a stable Godot tag, got $VERSION"
+          exit 1
+        }
         dir="$RUNNER_TEMP/godot"
         mkdir -p "$dir"
-        curl -fsSL --retry 3 -o "$dir/godot.zip" \
-          "https://github.com/godotengine/godot-builds/releases/download/${VERSION}/Godot_v${VERSION}_linux.x86_64.zip"
-        unzip -q -o "$dir/godot.zip" -d "$dir"
-        mv "$dir/Godot_v${VERSION}_linux.x86_64" "$dir/godot"
-        rm "$dir/godot.zip"
+        cd "$dir" || exit 1
+        base="https://github.com/godotengine/godot-builds/releases/download/$VERSION"
+        archive="Godot_v${VERSION}_linux.x86_64.zip"
+        curl -fsSL --retry 3 -O "$base/SHA512-SUMS.txt"
+        curl -fsSL --retry 3 -O "$base/$archive"
+        awk -v file="$archive" '$2 == file' SHA512-SUMS.txt | sha512sum --check --strict
+        unzip -q -o "$archive"
+        mv "${archive%.zip}" godot
+        rm "$archive"
+        expected="${VERSION/-/.}"
+        actual=$(./godot --version)
+        echo "$actual"
+        [[ "$actual" == "$expected.official."* ]] || {
+          echo "::error::Expected Godot $expected, got $actual"
+          exit 1
+        }
         echo "$dir" >> "$GITHUB_PATH"
-        echo "template-version=${VERSION/-/.}" >> "$GITHUB_OUTPUT"
-        "$dir/godot" --version
+        echo "template-version=$expected" >> "$GITHUB_OUTPUT"
 
+    # Cache the archive so restored templates get the same verification as fresh downloads.
     - name: Cache export templates
       if: inputs.templates == 'true'
       id: cache
       uses: actions/cache@v6
       with:
-        path: ~/.local/share/godot/export_templates/${{ steps.editor.outputs.template-version }}
-        key: godot-export-templates-${{ inputs.version }}-v1
+        path: ${{ runner.temp }}/godot/Godot_v${{ inputs.version }}_export_templates.tpz
+        key: godot-export-templates-${{ inputs.version }}-v2
 
     - name: Install export templates
-      if: inputs.templates == 'true' && steps.cache.outputs.cache-hit != 'true'
+      if: inputs.templates == 'true'
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
         TEMPLATE_VERSION: ${{ steps.editor.outputs.template-version }}
+        CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
       run: |
+        cd "$RUNNER_TEMP/godot" || exit 1
         dest="$HOME/.local/share/godot/export_templates/$TEMPLATE_VERSION"
-        tpz="$RUNNER_TEMP/templates.tpz"
-        mkdir -p "$dest"
-        # The full archive is ~1.3 GB; keep only the release templates CI exports with.
-        curl -fsSL --retry 3 -o "$tpz" \
-          "https://github.com/godotengine/godot-builds/releases/download/${VERSION}/Godot_v${VERSION}_export_templates.tpz"
+        tpz="Godot_v${VERSION}_export_templates.tpz"
+        if [[ "$CACHE_HIT" != true ]]; then
+          curl -fsSL --retry 3 -O \
+            "https://github.com/godotengine/godot-builds/releases/download/$VERSION/$tpz"
+        fi
+        awk -v file="$tpz" '$2 == file' SHA512-SUMS.txt | sha512sum --check --strict
         test "$(unzip -p "$tpz" templates/version.txt)" = "$TEMPLATE_VERSION"
+        mkdir -p "$dest"
         unzip -q -j -o "$tpz" \
           'templates/version.txt' \
           'templates/linux_release.x86_64' \
@@ -58,5 +77,4 @@ runs:
           'templates/macos.zip' \
           'templates/web_*release.zip' \
           -d "$dest"
-        rm "$tpz"
         ls -lh "$dest"
