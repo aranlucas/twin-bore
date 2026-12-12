@@ -93,8 +93,18 @@ var heat_shield := false
 var carrying_core := false
 var lift_freight := false  ## this cargo rode a lift up, so it sells without the anchor bonus
 var earned := 0  # what this player's sales have brought the team
-var at_depot := false
-var at_lift := false
+# Movement and lift rides can both change the tile underfoot in one tick.
+var at_depot: bool:
+	get:
+		return (
+			on_floor
+			and world.seam == 0
+			and world.cell_of(position).y == -1
+			and world.depot_rect().grow_individual(-4, 0, -4, 0).has_point(Vector2(position.x, -16))
+		)
+var at_lift: bool:
+	get:
+		return on_floor and world.get_tile(world.cell_of(position) + Vector2i.DOWN) == World.LIFT
 var ram_t := 0.0  # >0 while grinding against the stunned Warden
 var thrusting := false
 var menu_index := 0
@@ -194,6 +204,7 @@ func visual_position() -> Vector2:
 
 ## Moves there in one step, without sliding through the space between.
 func teleport(to: Vector2) -> void:
+	on_floor = false
 	position = to
 	_prev_pos = to
 	reset_physics_interpolation()
@@ -260,12 +271,6 @@ func _process_normal(dt: float) -> void:
 	if state != State.NORMAL:
 		return  # a hard landing finished the hull
 
-	at_depot = (
-		on_floor
-		and world.seam == 0
-		and world.cell_of(position).y == -1
-		and world.depot_rect().grow_individual(-4, 0, -4, 0).has_point(Vector2(position.x, -16))
-	)
 	if not at_depot:
 		var burn := IDLE_BURN
 		if absf(velocity.x) > 5.0:
@@ -279,7 +284,6 @@ func _process_normal(dt: float) -> void:
 		if state != State.NORMAL:
 			return
 
-	at_lift = on_floor and floor_t == World.LIFT
 	if at_depot:
 		if not cargo.is_empty() or carrying_core:
 			game.sell_cargo(self)
