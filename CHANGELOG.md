@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.2.0](https://github.com/aranlucas/twin-bore/compare/v1.1.0...v1.2.0) (2026-12-12)
+
+
+### Features
+
+* show partner condition and lift tradeoffs on both HUDs ([#17](https://github.com/aranlucas/twin-bore/issues/17)) ([159d747](https://github.com/aranlucas/twin-bore/commit/159d7470f00cdc0f5a3d8df8d737829116141565))
+
+
+### Bug Fixes
+
+* keep Continue from triggering a rig action ([#22](https://github.com/aranlucas/twin-bore/issues/22)) ([4dc8cb7](https://github.com/aranlucas/twin-bore/commit/4dc8cb7ecbb372927a3cafdddc19390796cfade7))
+* refresh lift and depot status on landing and departure ([#19](https://github.com/aranlucas/twin-bore/issues/19)) ([9e6c65f](https://github.com/aranlucas/twin-bore/commit/9e6c65f66186c3fd25b851a14497cfa0cbd56c9d))
+
 ## [1.1.0](https://github.com/aranlucas/twin-bore/compare/v1.0.0...v1.1.0) (2026-12-11)
 
 
