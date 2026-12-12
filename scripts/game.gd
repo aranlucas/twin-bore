@@ -527,9 +527,11 @@ func offer_continue() -> bool:
 
 func _process_choice() -> void:
 	if Input.is_action_just_pressed("p1_action") or Input.is_action_just_pressed("p2_action"):
-		awaiting_choice = false
 		SaveGame.restore(self, _pending_save)
 		_pending_save = {}
+		# The rigs poll the same actions later this physics tick. Keep them
+		# frozen until it ends so Continue can't also fire a charge or call a tow.
+		set_deferred(&"awaiting_choice", false)
 	elif Input.is_action_just_pressed("new_run"):
 		# A fresh run is already waiting behind the prompt.
 		awaiting_choice = false
