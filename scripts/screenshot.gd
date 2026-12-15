@@ -3,7 +3,8 @@ extends RefCounted
 ## Screenshot mode: stages a scene, lets it settle and saves the window as a PNG.
 ##   godot --path . --fixed-fps 60 -- --shot=out.png [--scene=NAME] [--tiers=A,B]
 ## Scenes: dig (default), pause (dig behind the pause menu), sync, surface, seams, haul,
-## magma, gate, arrival, hollow, boss, stun and end, and upgrades /
+## magma, gate, arrival, hollow, boss, stun, end, vein (P1 drilling a run of ore
+## while P2's hold is counted out on the depot pad), and upgrades /
 ## upgrades-fly / upgrades-shaft: a close-up of both rigs (in the open,
 ## thrusting, or boxed into one tile with P2 drilling down), with every part
 ## at the levels given by --tiers=A,B (default 0,5).
@@ -54,6 +55,17 @@ func tick() -> void:
 			Input.action_release("p2_assist")
 		if _frame == 70:
 			p2.position = p1.position + Vector2(40, 0)  # near, rescue ring filling
+	if scene == "vein":
+		if _frame == 30:
+			Input.action_press("p1_down")
+		if _frame == 60:
+			p2.cargo.assign(
+				(
+					[World.RUSTITE, World.RUSTITE, World.BLUECAP, World.BLUECAP, World.SUNSTONE]
+					+ [World.SUNSTONE, World.GLIMMER, World.BLUECAP]
+				)
+			)
+			p2.vein_bonus = 64
 	if scene == "upgrades-shaft" and _frame == 100:
 		Input.action_press("p2_down")
 	if scene == "upgrades-fly" and _frame == 96:
@@ -82,6 +94,8 @@ func _stage() -> void:
 	match scene:
 		"haul":
 			_stage_haul()
+		"vein":
+			_stage_vein()
 		"seams":
 			_stage_seams()
 		"surface":
@@ -108,6 +122,22 @@ func _dig_room(c: Vector2i, half: int) -> void:
 	for dx in range(-half, half + 1):
 		game.world.set_tile(c + Vector2i(dx, 0), World.AIR)
 		game.world.set_tile(c + Vector2i(dx, -1), World.AIR)
+
+
+## P1 above a column of ore, ready to drill a vein; P2 parked on the depot pad.
+func _stage_vein() -> void:
+	var world := game.world
+	var p1 := game.rigs[0]
+	var c := Vector2i(16, 24)
+	_dig_room(c, 2)
+	var column: Array[int] = [World.BLUECAP, World.BLUECAP, World.SUNSTONE, World.BLUECAP]
+	column.append_array([World.SUNSTONE, World.GLIMMER, World.SUNSTONE, World.STONE])
+	for i in column.size():
+		world.set_tile(c + Vector2i(0, i + 1), column[i])
+	p1.position = world.cell_center(c)
+	p1.levels["drill"] = 3
+	game.anchor_hint_shown = true
+	game.rigs[1].position = Vector2(4 * World.TILE + 16, -20)
 
 
 func _stage_seams() -> void:

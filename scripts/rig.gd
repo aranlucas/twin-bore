@@ -36,6 +36,12 @@ const RECALL_COST := 15.0
 const RECALL_COOLDOWN := 20.0
 const HEAT_RATE := 2.0  # hull per second in the heat zone without a shield
 const CORE_LIFT := 0.55  # thrust multiplier while hauling the core alone
+## Vein streaks: ore drilled within VEIN_WINDOW seconds of the last ore builds a
+## streak, and every ore after the first adds VEIN_STEP of its value (up to
+## VEIN_MAX_STEPS steps) to the haul's vein bonus, paid when the haul is sold.
+const VEIN_WINDOW := 2.5
+const VEIN_STEP := 0.1
+const VEIN_MAX_STEPS := 5
 
 ## Price of the next tier of any part (index = new level).
 const TIER_COST: Array[int] = [0, 250, 1000, 3500, 10000, 30000]
@@ -93,6 +99,9 @@ var heat_shield := false
 var carrying_core := false
 var lift_freight := false  ## this cargo rode a lift up, so it sells without the anchor bonus
 var earned := 0  # what this player's sales have brought the team
+var vein_bonus := 0  ## cash the vein streaks of this haul add when it sells; lost with the cargo
+var vein_streak := 0  ## ore drilled in a row, each within VEIN_WINDOW of the last
+var last_ore_t := -99.0  ## game.elapsed when this rig last drilled ore
 # Movement and lift rides can both change the tile underfoot in one tick.
 var at_depot: bool:
 	get:
@@ -442,9 +451,15 @@ func _try_handoff() -> bool:
 		carrying_core = false
 		p.carrying_core = true
 		moved += 1
+	var held := cargo.size()
+	var ore_moved := 0
 	while not cargo.is_empty() and p.cargo.size() < p.cargo_cap():
 		p.cargo.append(cargo.pop_back())
-		moved += 1
+		ore_moved += 1
+	var passed_bonus := vein_share(ore_moved, held)
+	vein_bonus -= passed_bonus
+	p.vein_bonus += passed_bonus
+	moved += ore_moved
 	if moved == 0:
 		say("Nothing to pass" if cargo.is_empty() else "%s's cargo is full" % p.label, 1.5)
 		return true
@@ -564,24 +579,7 @@ func _finish_dig(t: int, target: Vector2) -> void:
 	game.tile_broken(self, dig_cell, t)
 	game.note_dig(self, world.is_ore(t))
 	if world.is_ore(t):
-		if cargo.size() < cargo_cap():
-			cargo.append(t)
-			var double := (
-				game.has_relic("lucky")
-				and randf() < Game.LUCKY_CHANCE
-				and cargo.size() < cargo_cap()
-			)
-			if double:
-				cargo.append(t)
-			game.sfx.play("ore", label, randf_range(0.95, 1.08), -4.0)
-			world.fx.text(
-				target + Vector2(0, -20),
-				"+%s%s" % [World.NAMES[t], " x2" if double else ""],
-				World.GEM_COLOR[t]
-			)
-			world.fx.burst(target, World.GEM_COLOR[t], 6, 110.0)
-		else:
-			say("Cargo full! Head back to the depot.")
+		_collect_ore(t, target)
 	elif t == World.RELIC:
 		game.relic_found(self, dig_cell)
 	elif t == World.CORE:
@@ -591,6 +589,70 @@ func _finish_dig(t: int, target: Vector2) -> void:
 		damage(28.0, "Magma burn!")
 	elif t == World.GAS:
 		game.gas_blast(dig_cell, world)
+
+
+## Ore goes into the hold (or swaps out cheaper ore when it is full) and extends
+## the vein streak: each ore in a row chimes a step higher and pays a little more.
+func _collect_ore(t: int, target: Vector2) -> void:
+	vein_streak = vein_streak + 1 if game.elapsed - last_ore_t <= VEIN_WINDOW else 1
+	last_ore_t = game.elapsed
+	var step := mini(vein_streak - 1, VEIN_MAX_STEPS)
+	var kept := _stow(t)
+	if kept == 0:
+		return
+	var bonus := roundi(World.VALUE[t] * kept * VEIN_STEP * step)
+	vein_bonus += bonus
+	# A whole tone higher for each ore in the streak, so a vein plays a rising run.
+	game.sfx.play("ore", label, pow(2.0, step / 6.0), -4.0)
+	world.fx.burst(target, World.GEM_COLOR[t], 6 + step * 2, 110.0 + step * 15.0)
+	var text := "+%s%s" % [World.NAMES[t], " x2" if kept == 2 else ""]
+	if step == 0:
+		world.fx.text(target + Vector2(0, -20), text, World.GEM_COLOR[t])
+		return
+	var gold := Color("ffd166")
+	world.fx.text(
+		target + Vector2(0, -20),
+		"%s  VEIN x%d +$%s" % [text, vein_streak, Game.fmt(bonus)],
+		World.GEM_COLOR[t].lerp(gold, 0.6)
+	)
+	if vein_streak == VEIN_MAX_STEPS + 1:
+		world.fx.ring(target, gold, 56.0)
+		game.shake_rig(self, 4.0)
+		say("Rich vein! Every ore in this run pays +%d%%." % roundi(VEIN_STEP * step * 100.0), 2.0)
+
+
+## Puts ore `t` in the hold and returns how many went in: 2 for a Lucky Vein
+## double, 0 when the hold is full of ore at least as good (or ore the order needs).
+func _stow(t: int) -> int:
+	if cargo.size() < cargo_cap():
+		cargo.append(t)
+		if game.has_relic("lucky") and randf() < Game.LUCKY_CHANCE and cargo.size() < cargo_cap():
+			cargo.append(t)
+			return 2
+		return 1
+	# Ore the depot order still wants is worth more than its price, so it stays.
+	var order_open := game.contract.have < game.contract.need
+	var cheapest := -1
+	for i in cargo.size():
+		if order_open and cargo[i] == game.contract.ore:
+			continue
+		if cheapest < 0 or World.VALUE[cargo[i]] < World.VALUE[cargo[cheapest]]:
+			cheapest = i
+	if cheapest < 0 or World.VALUE[t] <= World.VALUE[cargo[cheapest]]:
+		say("Cargo full! Head back to the depot.")
+		return 0
+	var dropped := cargo[cheapest]
+	cargo[cheapest] = t
+	say("Hold full: dumped a %s for the %s." % [World.NAMES[dropped], World.NAMES[t]], 2.0)
+	return 1
+
+
+## The vein bonus that goes with `n` of this rig's `of` ore when they change hands.
+func vein_share(n: int, of: int) -> int:
+	if of <= 0:
+		return 0
+	@warning_ignore("integer_division")
+	return vein_bonus * mini(n, of) / of
 
 
 # --- depot menu ----------------------------------------------------------------
@@ -727,6 +789,7 @@ func revive(fuel_amount: float) -> void:
 func tow() -> void:
 	var lost := cargo.size()
 	cargo.clear()
+	vein_bonus = 0
 	if carrying_core:
 		carrying_core = false
 		game.core_lost(self)

@@ -94,6 +94,7 @@ func _run() -> void:
 	await _test_interpolation()
 	await _test_core_loop()
 	await _test_drill_feedback()
+	await _test_vein_streak()
 	await _test_pause_menu()
 	await _test_assist_key()
 	await _test_perks()
@@ -335,6 +336,69 @@ func _test_drill_feedback() -> void:
 	check(not p2.drill_player.playing, "drill sound stops after the tile breaks")
 
 
+## Drills down until `cell` is open, holding P1's down key; false if it never opens.
+func _drill_down_to(cell: Vector2i) -> bool:
+	Input.action_press("p1_down")
+	for i in 300:
+		await physics_frame
+		if world.get_tile(cell) == World.AIR:
+			break
+	Input.action_release("p1_down")
+	await frames(5)
+	return world.get_tile(cell) == World.AIR
+
+
+## Ore drilled in a quick run builds a vein streak that pays extra when sold, and a
+## full hold trades its cheapest ore for better ore instead of losing it.
+func _test_vein_streak() -> void:
+	place(p2, Vector2i(36, 40))
+	place(p1, Vector2i(12, 40))
+	await frames(10)
+	p1.cargo.clear()
+	p1.vein_bonus = 0
+	p1.vein_streak = 0
+	for row: int in [41, 42, 43]:
+		world.set_tile(Vector2i(12, row), World.RUSTITE)
+	world.set_tile(Vector2i(12, 44), World.STONE)
+	var dug := await _drill_down_to(Vector2i(12, 43))
+	check(dug and p1.cargo.size() == 3, "P1 drills a vein of three ore")
+	# Rustite is $20: the 2nd ore adds 10%, the 3rd 20%.
+	check(p1.vein_streak == 3 and p1.vein_bonus == 6, "ore drilled in a row builds a vein streak")
+
+	await frames(int(Rig.VEIN_WINDOW * 60.0) + 10)
+	world.set_tile(Vector2i(12, 44), World.RUSTITE)
+	world.set_tile(Vector2i(12, 45), World.STONE)
+	await _drill_down_to(Vector2i(12, 44))
+	check(p1.vein_streak == 1 and p1.vein_bonus == 6, "a pause between ore ends the streak")
+
+	var order := game.contract
+	game.contract = Game.Contract.new(World.VOIDPEARL, 9, 0)
+	p1.cargo.resize(p1.cargo_cap())
+	p1.cargo.fill(World.RUSTITE)
+	world.set_tile(Vector2i(12, 45), World.SUNSTONE)
+	world.set_tile(Vector2i(12, 46), World.RUSTITE)
+	world.set_tile(Vector2i(12, 47), World.STONE)
+	await _drill_down_to(Vector2i(12, 45))
+	check(
+		p1.cargo.size() == p1.cargo_cap() and p1.cargo.count(World.SUNSTONE) == 1,
+		"a full hold dumps its cheapest ore for better ore"
+	)
+	await _drill_down_to(Vector2i(12, 46))
+	check(
+		p1.cargo.count(World.SUNSTONE) == 1 and p1.cargo.size() == p1.cargo_cap(),
+		"a full hold leaves ore no better than what it carries"
+	)
+	game.contract = Game.Contract.new(World.RUSTITE, 9, 0)
+	p1.cargo.fill(World.RUSTITE)
+	world.set_tile(Vector2i(12, 47), World.SUNSTONE)
+	world.set_tile(Vector2i(12, 48), World.STONE)
+	await _drill_down_to(Vector2i(12, 47))
+	check(not p1.cargo.has(World.SUNSTONE), "a full hold keeps the ore the depot order wants")
+	game.contract = order
+	p1.cargo.clear()
+	p1.vein_bonus = 0
+
+
 ## Esc pauses behind a menu instead of quitting, and Resume picks the game back up.
 func _test_pause_menu() -> void:
 	var esc := InputEventKey.new()
@@ -363,9 +427,13 @@ func _test_assist_key() -> void:
 	place(p2, Vector2i(31, 40))
 	await frames(10)
 	p1.cargo.assign([World.RUSTITE, World.BLUECAP])
+	p1.vein_bonus = 10
 	p2.cargo.clear()
+	p2.vein_bonus = 0
 	await tap("p1_assist")
 	check(p1.cargo.is_empty() and p2.cargo.size() == 2, "assist next to partner hands over cargo")
+	check(p1.vein_bonus == 0 and p2.vein_bonus == 10, "the vein bonus goes with the cargo")
+	p2.vein_bonus = 0
 
 	place(p2, Vector2i(10, 60))
 	await frames(10)
@@ -569,6 +637,16 @@ func _test_depot() -> void:
 	check(game.bank == bank0 + 300 + 500, "ore sells and the filled order pays its reward")
 	check(game.contract.have == 0 and game.contracts_done == 1, "a new order is posted")
 	check(p1.earned == 800, "earnings are tracked per player")
+
+	game.contract = Game.Contract.new(World.VOIDPEARL, 9, 0)
+	var bank1 := game.bank
+	p1.vein_bonus = 7
+	p1.cargo.assign([World.RUSTITE])
+	await frames(10)
+	check(game.bank == bank1 + 27 and p1.vein_bonus == 0, "the haul's vein bonus pays out on sale")
+	check(game.bank_shown < game.bank, "the team bank counts up to a sale")
+	await frames(120)
+	check(int(game.bank_shown) == game.bank, "the counted bank catches up")
 
 
 ## Ore hauled up by hand sells for more while the partner holds deep, but not by lift.
@@ -947,6 +1025,7 @@ func _test_saving() -> void:
 	game.bank = 31337
 	p1.levels["drill"] = 3
 	p1.cargo.assign([World.FROSTGLASS])
+	p1.vein_bonus = 33
 	var dug := Vector2i(30, 70)
 	world.set_tile(dug + Vector2i.UP, World.STONE)
 	world.set_tile(dug, World.AIR)
@@ -978,6 +1057,7 @@ func _test_saving() -> void:
 	game.bank = 0
 	p1.levels["drill"] = 0
 	p1.cargo.clear()
+	p1.vein_bonus = 0
 	world.set_tile(dug, World.STONE)
 	p2.position = Vector2(100, 100)
 	p2.state = Rig.State.NORMAL
@@ -989,9 +1069,10 @@ func _test_saving() -> void:
 			game.bank == 31337
 			and p1.levels["drill"] == 3
 			and p1.cargo == [World.FROSTGLASS]
+			and p1.vein_bonus == 33
 			and world.get_tile(dug) == World.AIR
 		),
-		"loading restores bank, upgrades, cargo and dug tunnels"
+		"loading restores bank, upgrades, cargo, vein bonus and dug tunnels"
 	)
 	check(
 		world.vaults[0].open and game.lifts.size() == 1,

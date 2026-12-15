@@ -408,8 +408,28 @@ func _draw_gauges() -> void:
 	if rig.carrying_core:
 		_text(Vector2(180, 33), "CORE", 13, Color("ff9e00"))
 	_text(Vector2(22, 140), "Charges: %d" % rig.charges, 14, Color("e0e1dd"))
+	_draw_haul_value()
 	if rig.recall_cd > 0.0:
-		_text(Vector2(118, 140), "recall %ds" % ceili(rig.recall_cd), 12, Color("c77dff"))
+		_text(Vector2(100, 140), "recall %ds" % ceili(rig.recall_cd), 12, Color("c77dff"))
+
+
+## What the hold would sell for right now, vein bonus included, at the right of the
+## charges line. It turns gold while a vein streak is still running.
+func _draw_haul_value() -> void:
+	if rig.cargo.is_empty():
+		return
+	var value := rig.vein_bonus
+	for t in rig.cargo:
+		value += World.VALUE[t]
+	var streaking := game.elapsed - rig.last_ore_t <= Rig.VEIN_WINDOW and rig.vein_streak >= 2
+	_queue_text(
+		Vector2(118, 140),
+		"$" + Game.fmt(value),
+		HORIZONTAL_ALIGNMENT_RIGHT,
+		116,
+		14,
+		Color("ffd166") if streaking else Color("e0e1dd")
+	)
 
 
 ## Keep the other rig's vital signs in sight even across seams. During a
@@ -494,10 +514,10 @@ func _draw_team(sz: Vector2) -> void:
 	var br := Rect2(sz.x - 236, 10, 226, 194)
 	_panel(br)
 	var x := br.position.x + 12
-	_text(Vector2(x, 34), "TEAM $" + Game.fmt(game.bank), 18, Color("ffd166"))
+	_text(Vector2(x, 34), "TEAM $" + Game.fmt(int(game.bank_shown)), 18, Color("ffd166"))
 	_bar(
 		Rect2(x, 42, 202, 8),
-		clampf(float(game.bank) / Game.GOAL, 0.0, 1.0),
+		clampf(game.bank_shown / Game.GOAL, 0.0, 1.0),
 		Color("ffd166"),
 		"",
 		false
@@ -799,7 +819,9 @@ func _draw_menu(sz: Vector2) -> void:
 	var r := Rect2(sz.x * 0.5 - w * 0.5, sz.y * 0.5 - h * 0.5 + 40, w, h)
 	_panel(r, 0.9, rig.body_color)
 	_text(r.position + Vector2(16, 28), "DEPOT  (%s)" % rig.label, 18, Color("ffd166"))
-	_text(r.position + Vector2(w - 120, 28), "$" + Game.fmt(game.bank), 16, Color("ffd166"))
+	_text(
+		r.position + Vector2(w - 120, 28), "$" + Game.fmt(int(game.bank_shown)), 16, Color("ffd166")
+	)
 	for i in items.size():
 		var it := items[i]
 		var id := it.id

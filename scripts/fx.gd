@@ -14,6 +14,7 @@ const GRAVITY := 500.0  # px/s² for debris; sparks and glints carry their own
 const FLASH_LIFE := 0.14
 const TEXT_LIFE := 1.4
 const TEXT_RISE := Vector2(0, -28)
+const TEXT_WIDTH := 260.0  # px a floating label is centred in; anything longer is clipped
 const RING_LIFE := 0.45
 
 var _pos := PackedVector2Array()
@@ -279,9 +280,15 @@ func _draw() -> void:
 	for i in _text_pos.size():
 		var c := _text_color[i]
 		c.a = clampf(_text_life[i], 0.0, 1.0)
-		var pos := _text_pos[i] - Vector2(80, 0)
+		var pos := _text_pos[i] - Vector2(TEXT_WIDTH * 0.5, 0)
 		var s := _text_str[i]
 		draw_string(
-			font, pos + Vector2(1, 1), s, HORIZONTAL_ALIGNMENT_CENTER, 160, 14, Color(0, 0, 0, c.a)
+			font,
+			pos + Vector2(1, 1),
+			s,
+			HORIZONTAL_ALIGNMENT_CENTER,
+			TEXT_WIDTH,
+			14,
+			Color(0, 0, 0, c.a)
 		)
-		draw_string(font, pos, s, HORIZONTAL_ALIGNMENT_CENTER, 160, 14, c)
+		draw_string(font, pos, s, HORIZONTAL_ALIGNMENT_CENTER, TEXT_WIDTH, 14, c)
