@@ -47,6 +47,9 @@ const MAGMA_DAMAGE := 50.0  # hull per second while submerged
 const MAGMA_ASLEEP := 1.0e9  # magma_y while nothing is rising: far below any level
 const GATE_HOLD := 1.6  # seconds both rigs must stand on the Gate pads
 const AUTOSAVE_EVERY := 30.0  # seconds
+const TALLY_TICKS := 10  # most coin pops a sale plays, however big the hold
+const TALLY_GAP := 0.07  # seconds between coin pops
+const BANK_COUNT_RATE := 4.0  # the shown bank closes this share of the gap per second
 
 ## Team-wide boons found inside vaults, by id. Saves store the ids.
 const RELICS: Dictionary[String, Dictionary] = {
@@ -156,6 +159,8 @@ const BINDINGS: Dictionary[String, Array] = {
 static var _font: Font
 
 var bank := START_BANK
+## The bank as the HUD shows it: counts up to `bank` after a sale, drops at once on a purchase.
+var bank_shown := float(START_BANK)
 var won := false
 var core_recovered := false
 var level := 0
@@ -223,6 +228,7 @@ var _shot: Screenshot  # set only in screenshot mode
 var _swapped := false  # the level change in progress has loaded its level
 var _pending_save: Dictionary = {}
 var _autosave_t := 0.0
+var _tallies: Array[Tally] = []
 
 
 ## A lift stop: rides between the depot and an opened vault.
@@ -293,6 +299,21 @@ class MenuItem:
 		label = p_label
 		cost = p_cost
 		lock = p_lock
+
+
+## A sale being counted out on the depot pad: one coin pop per group of ore,
+## each a little higher, then the total.
+class Tally:
+	var rig: Rig
+	var pops: Array[int] = []  ## dollars per pop, in order
+	var colors: Array[Color] = []
+	var total: int
+	var t := 0.0  ## seconds until the next pop
+	var i := 0  ## pops played
+
+	func _init(p_rig: Rig, p_total: int) -> void:
+		rig = p_rig
+		total = p_total
 
 
 ## Totals for the end screen.
@@ -633,6 +654,8 @@ func _process(dt: float) -> void:
 	_update_transition(dt)
 	_update_end_screen(dt)
 	_age_pings(dt)
+	_update_tallies(dt)
+	_count_bank(dt)
 	_check_goal()
 	if _shot != null:
 		await _shot.tick()
@@ -1006,24 +1029,29 @@ func anchor_bonus(seller: Rig) -> float:
 ## bank and counts toward the order, and the Core, if it has it, comes home.
 func sell_cargo(r: Rig) -> void:
 	var total := 0
+	var tally_cargo: Array[int] = []
+	tally_cargo.assign(r.cargo)
 	for t in r.cargo:
 		total += World.VALUE[t]
 		if t == contract.ore:
 			contract.have = mini(contract.have + 1, contract.need)
 	var n := r.cargo.size()
 	r.cargo.clear()
+	var vein := r.vein_bonus
+	r.vein_bonus = 0
 	var bonus := int(total * PAYDAY_BONUS) if perk_active(PERK_PAYDAY) else 0
 	# Only ore hauled up by hand earns the anchor bonus: a lift ride risks nothing.
 	var by_lift := r.lift_freight
 	r.lift_freight = false
 	var anchor := anchor_bonus(r) if n > 0 and not by_lift else 0.0
 	var anchor_pct := roundi(anchor * 100.0)
-	total += bonus + int(total * anchor)
+	total += bonus + int(total * anchor) + vein
 	if n > 0:
 		_pay(r, total)
-		r.world.fx.text(r.position + Vector2(0, -34), "+$" + fmt(total), Color("ffd166"))
-		sfx.play("coin", r.label)
+		_start_tally(r, tally_cargo, total)
 		var note := _sale_note(r, anchor_pct, bonus, by_lift)
+		if vein > 0:
+			note += "  vein +$%s" % fmt(vein)
 		r.say("Sold %d ore for $%s%s" % [n, fmt(total), note])
 		if anchor_pct > 0:
 			partner(r).say("%s sold on your anchor: +%d%%" % [r.label, anchor_pct], 2.5)
@@ -1032,6 +1060,61 @@ func sell_cargo(r: Rig) -> void:
 		_fill_contract(r)
 	if r.carrying_core:
 		_deliver_core(r)
+
+
+## Counts a sale out on the pad: the hold's ore split into at most TALLY_TICKS
+## pops, the bonuses landing on the last one, then the total.
+func _start_tally(r: Rig, sold: Array[int], total: int) -> void:
+	var tally := Tally.new(r, total)
+	var n := sold.size()
+	var groups := mini(n, TALLY_TICKS)
+	var paid := 0
+	for g in groups:
+		var from := floori(float(g * n) / groups)
+		var amount := 0
+		for k in range(from, floori(float((g + 1) * n) / groups)):
+			amount += World.VALUE[sold[k]]
+		tally.pops.append(amount)
+		tally.colors.append(World.GEM_COLOR[sold[from]])
+		paid += amount
+	tally.pops[groups - 1] += total - paid
+	_tallies.append(tally)
+
+
+func _update_tallies(dt: float) -> void:
+	for k in range(_tallies.size() - 1, -1, -1):
+		var tally := _tallies[k]
+		tally.t -= dt
+		if tally.t > 0.0:
+			continue
+		var r := tally.rig
+		var fx := r.world.fx
+		if tally.i < tally.pops.size():
+			# Fanned left to right and stepped in height, so the pops read as a count.
+			var along := float(tally.i) / maxf(tally.pops.size() - 1, 1.0)
+			var spread := Vector2(lerpf(-48.0, 48.0, along), -26.0 - (tally.i % 2) * 14.0)
+			fx.text(r.position + spread, "+$" + fmt(tally.pops[tally.i]), tally.colors[tally.i])
+			fx.sparkle(r.position + spread * 0.5, tally.colors[tally.i], 2)
+			sfx.play("coin", r.label, pow(2.0, tally.i / 12.0), -8.0)
+			tally.i += 1
+			tally.t = TALLY_GAP
+			continue
+		var gold := Color("ffd166")
+		fx.text(r.position + Vector2(0, -70), "+$" + fmt(tally.total), gold)
+		fx.ring(r.position, gold, 40.0 + minf(tally.total / 40.0, 90.0))
+		fx.burst(r.position, gold, 10 + mini(floori(tally.total / 100.0), 20), 180.0)
+		sfx.play("coin", r.label, pow(2.0, tally.pops.size() / 12.0), 0.0)
+		shake_rig(r, minf(2.0 + tally.total / 400.0, 6.0))
+		_tallies.remove_at(k)
+
+
+## Lets the shown bank catch up with the real one: quickly, but you see it climb.
+func _count_bank(dt: float) -> void:
+	if bank_shown >= bank:
+		bank_shown = bank
+		return
+	var gap := bank - bank_shown
+	bank_shown = minf(bank, bank_shown + maxf(gap * BANK_COUNT_RATE, 60.0) * dt)
 
 
 ## What a sale's message adds after the price: the anchor bonus, Twin Payday, or why a

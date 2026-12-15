@@ -119,6 +119,7 @@ static func _rig_snapshot(r: Rig) -> Dictionary:
 		"charges": r.charges,
 		"heat_shield": r.heat_shield,
 		"earned": r.earned,
+		"vein_bonus": r.vein_bonus,
 		"downed": r.state == Rig.State.DOWNED,
 		"down_timer": r.down_timer,
 		"down_reason": r.down_reason,
@@ -203,6 +204,7 @@ static func restore(g: Game, d: Dictionary) -> void:
 ## What the team owns and has done: bank, relics, Sync, the order and the stats.
 static func _restore_team(g: Game, d: Dictionary) -> void:
 	g.bank = d["bank"]
+	g.bank_shown = g.bank
 	g.won = d["won"]
 	g.core_recovered = d["core_recovered"]
 	var relics: Array = d["relics"]
@@ -275,6 +277,10 @@ static func _restore_rig(r: Rig, s: Dictionary) -> void:
 	r.charges = s["charges"]
 	r.heat_shield = s["heat_shield"]
 	r.earned = s["earned"]
+	# Saves from before vein streaks have no vein bonus.
+	var vein: Variant = s.get("vein_bonus", 0)
+	r.vein_bonus = vein if typeof(vein) == TYPE_INT else 0
+	r.vein_streak = 0
 	r.carrying_core = false
 	r.state = Rig.State.DOWNED if s["downed"] else Rig.State.NORMAL
 	r.down_timer = s["down_timer"]

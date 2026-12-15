@@ -104,6 +104,9 @@ Continuing puts both rigs back exactly where they were, with their fuel, hull, c
   - **Crumbling rock** (the Hollow) breaks up half a second after a rig stands on it, and the collapse spreads to every crumbling tile it touches.
 - **Light:** the deeper you go the darker it gets, and the Hollow has no daylight at all. Your lamp, your partner's lamp, magma, switches, lift pads and lumen crystals all light the rock around them.
 - **Depth map:** the strip down the left of each screen shows the whole level: both rigs, vaults, the heat line and the magma.
+- **Vein streaks:** ore you drill within 2.5 seconds of your last ore extends a streak, linked or not. Each ore in a row chimes a step higher and adds 10% of its value per step (up to +50% from the sixth ore on) to the haul's **vein bonus**, paid when the haul sells. The bonus goes with the cargo when you pass it to your partner and is lost if you're towed. Your gauges show what your hold would sell for right now, in gold while a streak is still running.
+- **Full hold:** with no room left, ore that's worth more than the cheapest ore you carry replaces it, except ore the depot order still needs. Anything else is left behind.
+- **Cashing in:** a sale is counted out on the depot pad, a coin at a time, and the team bank counts up to the new total.
 - **Depot orders:** there is always one order posted, such as "6 Rustite for +$246". Either player's sales count toward it. Filling it pays a bonus and posts a new, deeper order.
 - **Milestones:** banking $50,000 is a milestone. Bringing the Core home opens the Gate. Breaking the Warden is the win.
 
@@ -150,7 +153,7 @@ CI uses `--fixed-fps 66` to run as fast as the machine allows. Physics stays at 
 godot --headless --path . --script res://tests/smoke_test.gd
 ```
 
-The test runs 191 checks, driving both players through the real input actions. It covers movement across seams, independent camera tracking, legacy saves, drilling and cargo, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow, the tow fee and Guardian Link, the anchor bonus, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, drilling feedback (sound and shake), the pause menu, saving and continuing a run with either player's action key, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
+The test runs 201 checks, driving both players through the real input actions. It covers movement across seams, independent camera tracking, legacy saves, drilling and cargo, vein streaks and swapping ore into a full hold, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow, the tow fee and Guardian Link, the anchor bonus, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, drilling feedback (sound and shake), the pause menu, saving and continuing a run with either player's action key, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
 
 To look at a scene without playing to it, run windowed with a staged screenshot:
 
@@ -158,7 +161,7 @@ To look at a scene without playing to it, run windowed with a staged screenshot:
 godot --path . --fixed-fps 60 -- --shot=/tmp/out.png --scene=boss
 ```
 
-`--fixed-fps 60` advances the game by exactly one sixtieth of a second per frame, so the staging doesn't depend on how fast the window renders. Scenes are `dig`, `pause`, `sync`, `surface`, `seams`, `haul` (P2 at a lift while P1 holds deep in another seam), `magma`, `gate`, `arrival`, `hollow`, `boss`, `stun` and `end`. `upgrades`, `upgrades-fly` and `upgrades-shaft` show both rigs close up (in the open, thrusting, or boxed into one tile) with every part at the levels given by `--tiers=A,B` (0 to 5, one per rig). To replay a particular world, pass `-- --seed=N` to the game or to the test.
+`--fixed-fps 60` advances the game by exactly one sixtieth of a second per frame, so the staging doesn't depend on how fast the window renders. Scenes are `dig`, `pause`, `sync`, `surface`, `seams`, `haul` (P2 at a lift while P1 holds deep in another seam), `vein` (P1 drilling a run of ore while P2's sale is counted out on the depot pad), `magma`, `gate`, `arrival`, `hollow`, `boss`, `stun` and `end`. `upgrades`, `upgrades-fly` and `upgrades-shaft` show both rigs close up (in the open, thrusting, or boxed into one tile) with every part at the levels given by `--tiers=A,B` (0 to 5, one per rig). To replay a particular world, pass `-- --seed=N` to the game or to the test.
 
 ## Performance
 
