@@ -3,8 +3,8 @@ config_version=5
 
 [application]
 config/name="Twin Bore"
-config/description="Two-player same-keyboard mining co-op."
-run/main_scene="res://main.tscn"
+config/description="Solo 3D quarry and two-player same-keyboard mining co-op."
+run/main_scene="res://quarry.tscn"
 config/icon="res://assets/icon.svg"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 

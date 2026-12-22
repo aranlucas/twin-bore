@@ -2,6 +2,24 @@
 
 # Twin Bore
 
+Twin Bore opens in a solo 3D quarry. Press **F2** to switch to the original two-player campaign. The quarry saves separately every 15 seconds, after transactions and on normal exit. It resumes automatically at launch.
+
+## Solo quarry
+
+Drive with **W/S** and steer with **A/D**. Hold **Shift** for fast driving or **Ctrl** to brake. Hold the right mouse button and drag to orbit. Press **R** to scan, then hold **F** on dirt to dig. Below two metres, hold **W + F** to tunnel horizontally. Hold **Space** to lift and drive forward over the rim, or **Space + F** to drill a new exit through a ceiling. The heavier the load, the slower the climb. Press **E** on a service pad to review the offer, then **E** to confirm or **Esc** to leave. Sell ore at the green weigh station, buy cargo space at the workshop and refuel or repair at the fuel depot. **T** recovers the rig at the cost of its cargo.
+
+The scanner points to one valuable deposit within 12 m. In a fresh quarry, collecting the third copper under your starting position reveals a side vein and pauses the drill once. Release **F** to turn, then hold **W + F** when lined up. At the workshop, choose **E** for three more cargo slots ($300) or **2** for a turbo auger ($800) that raises the maximum drilling speed by 40%. Existing saves keep their original deposits.
+
+After your first sale, follow the cyan diamond to a live crystal vein. Tap **Q** once per exposed crystal. The rig has four dedicated mounts, so a full ore hold still leaves room for crystals. Each pickup increases the payout and drains your hull faster. Watch the remaining seconds, cut out with **Space + F**, then drive to the weigh station and press **E** twice to sell. Recovery loses the entire load. Selling crystals moves the next vein deeper, up to 26 m, and raises the maximum crystal payout from $1,500 to $2,850. **3** at the workshop buys shielding for $1,400 and reduces crystal damage by 15%.
+
+New crystal hunts lead into vaulted galleries. The lift fans catch a drilling breakthrough. Release **F** and use **W** to drive between crystals, then **W + F** for the buried fourth pocket. A hunt already in progress in an older save keeps its layout until the next hunt.
+
+Listen below 19 m for a pulse. The bedrock discovery unlocks a rechargeable burst. Tap **Shift** while actively drilling down or tunnelling to spend the charge. Five seconds of drilling restores it. Run the gallery and discovery tests with `godot --headless --fixed-fps 60 -s tests/quarry_discovery_test.gd`.
+
+The quarry uses a 3D grid and rebuilds the rock surface around each cut. The service pads and perimeter are protected. Run its driving test with `godot --headless --fixed-fps 60 -s tests/quarry_test.gd`. Rebuild the industrial scenery with Blender 5.2 using `blender -b --factory-startup -P tools/build_quarry.py`. The soil and HDR sky are [Brown Mud 03](https://polyhaven.com/a/brown_mud_03) and [Kloofendal 48d Partly Cloudy Pure Sky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) from Poly Haven (CC0).
+
+## Co-op campaign
+
 A two-player, same-keyboard 3D co-op mining game made in Godot 4.8. Each player has a perspective cutaway camera and can drill independently across three seams.
 
 Drill down through a procedurally generated crust. Haul ore back up to the **DEPOT** pad, sell it into the shared team bank, then spend that money on rig upgrades. Fuel and hull are what keep you alive, and your partner is your safety net.
@@ -29,7 +47,7 @@ Releases are cut by [release-please](https://github.com/googleapis/release-pleas
 
 Under **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests** so Release Please can open the release PR. The CI workflow grants write access to the Release Please job and the job that attaches builds to a release.
 
-## Controls
+## Co-op controls
 
 |            | Player 1 | Player 2 |
 |------------|----------|----------|
