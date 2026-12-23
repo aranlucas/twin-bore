@@ -36,6 +36,14 @@ jobs:
         # At 66 fps the interpolation check samples positions between 60 Hz physics ticks.
         run: godot --headless --path . --fixed-fps 66 --script res://tests/smoke_test.gd
 
+      # These tests call quit() only after every assert passes. A failed assert aborts
+      # the script and leaves the engine idle, so the timeout turns a hang into a failure.
+      - name: Run quarry tests
+        run: |
+          for t in quarry_test quarry_discovery_test; do
+            timeout 120 godot --headless --path . --fixed-fps 60 --script "res://tests/$t.gd"
+          done
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
