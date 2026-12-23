@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.0](https://github.com/aranlucas/twin-bore/compare/v1.2.0...v1.3.0) (2026-12-23)
+
+
+### Features
+
+* **quarry:** add solo 3D quarry campaign ([#26](https://github.com/aranlucas/twin-bore/issues/26)) ([55a974d](https://github.com/aranlucas/twin-bore/commit/55a974deddc3a61e917d63d842c55f2d1e6c7c56))
+* vein streaks, full-hold swaps and a cash-in tally ([#23](https://github.com/aranlucas/twin-bore/issues/23)) ([5141316](https://github.com/aranlucas/twin-bore/commit/514131688a4d2e14305f37efc22fec3650926a7d))
+
 ## [1.2.0](https://github.com/aranlucas/twin-bore/compare/v1.1.0...v1.2.0) (2026-12-12)
 
 
