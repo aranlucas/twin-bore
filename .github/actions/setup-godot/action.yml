@@ -47,7 +47,7 @@ runs:
     - name: Cache export templates
       if: inputs.templates == 'true'
       id: cache
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/godot/Godot_v${{ inputs.version }}_export_templates.tpz
         key: godot-export-templates-${{ inputs.version }}-v2
