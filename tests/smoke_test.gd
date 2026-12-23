@@ -1,20 +1,19 @@
 # gdlint: disable=max-file-lines
 # These checks play through one continuous run, from spawn to the Warden.
-extends SceneTree
+extends "res://tests/suite.gd"
 ## Headless gameplay test, driven through the real input actions:
-##   godot --headless --path . --fixed-fps 66 --script res://tests/smoke_test.gd
+##   godot --headless --path . --fixed-fps 66 --script res://tests/run.gd -- smoke
 ## Omit --fixed-fps 66 to run in real time.
 
 const SAVE_PATH := "user://smoke_test_save.dat"
 
-var failures := 0
 var game: Game
 var world: World
 var p1: Rig
 var p2: Rig
 
 
-func _initialize() -> void:
+func execute() -> void:
 	var scene: PackedScene = load("res://main.tscn")
 	game = scene.instantiate()
 	# A fixed world keeps the run repeatable; `-- --seed=N` tries another one.
@@ -26,13 +25,7 @@ func _initialize() -> void:
 	SaveGame.erase(SAVE_PATH)
 	game.save_path = SAVE_PATH
 	root.add_child(game)
-	_run.call_deferred()
-
-
-func check(cond: bool, label: String) -> void:
-	print(("PASS  " if cond else "FAIL  ") + label)
-	if not cond:
-		failures += 1
+	await _run()
 
 
 func frames(n: int) -> void:
@@ -77,11 +70,6 @@ func _anchored_sale(row: int, downed := false) -> int:
 
 
 func _run() -> void:
-	create_timer(240.0).timeout.connect(
-		func() -> void:
-			print("FAIL  test timed out")
-			quit(2)
-	)
 	await process_frame
 	world = game.world
 	p1 = game.rigs[0]
@@ -121,8 +109,6 @@ func _run() -> void:
 	while Time.get_ticks_msec() < mixer_deadline:
 		OS.delay_msec(5)
 		await process_frame
-	print("DONE  failures=%d" % failures)
-	quit(1 if failures > 0 else 0)
 
 
 ## Bore through depth using both sets of controls, then reload both save formats.
@@ -407,7 +393,7 @@ func _test_pause_menu() -> void:
 	Input.parse_input_event(esc)
 	await process_frame
 	await process_frame
-	check(paused and game.pause_menu.visible, "Esc pauses instead of quitting")
+	check(tree.paused and game.pause_menu.visible, "Esc pauses instead of quitting")
 	var pos_before := p2.position
 	var elapsed_before := game.elapsed
 	await physics_frame
@@ -417,7 +403,7 @@ func _test_pause_menu() -> void:
 		"the game is frozen while paused"
 	)
 	game.pause_menu.toggle()
-	check(not paused and not game.pause_menu.visible, "Resume unpauses")
+	check(not tree.paused and not game.pause_menu.visible, "Resume unpauses")
 	await frames(5)
 
 

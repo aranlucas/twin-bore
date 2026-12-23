@@ -34,14 +34,14 @@ jobs:
 
       - name: Run smoke test
         # At 66 fps the interpolation check samples positions between 60 Hz physics ticks.
-        run: godot --headless --path . --fixed-fps 66 --script res://tests/smoke_test.gd
+        run: godot --headless --path . --fixed-fps 66 --script res://tests/run.gd -- smoke
 
-      # These tests call quit() only after every assert passes. A failed assert aborts
-      # the script and leaves the engine idle, so the timeout turns a hang into a failure.
+      # The runner records errors even when an awaited helper resumes its caller.
+      # Keep the wall-clock timeout for engine hangs.
       - name: Run quarry tests
         run: |
-          for t in quarry_test quarry_discovery_test; do
-            timeout 120 godot --headless --path . --fixed-fps 60 --script "res://tests/$t.gd"
+          for t in quarry quarry_discovery; do
+            timeout 120 godot --headless --path . --fixed-fps 60 --script res://tests/run.gd -- "$t"
           done
 
   lint:
