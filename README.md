@@ -159,19 +159,22 @@ Coding agents get Godot and game-design reference skills from `.claude/skills/` 
 
 ## Tests
 
+From the repository root, import assets, run all three gameplay suites and lint with gdtoolkit 4.5.
+
 ```sh
 godot --version  # Expect 4.8.stable.official.<commit>
 godot --headless --path . --import
-godot --headless --path . --fixed-fps 66 --script res://tests/run.gd -- smoke
+godot --headless --path . --fixed-fps 66 --script res://tests/run.gd
+tools/lint.sh
 ```
 
-CI uses `--fixed-fps 66` to run as fast as the machine allows. Physics stays at 60 Hz, so the interpolation check samples rig positions between physics ticks. To run the same test in real time (about a minute), omit the flag and its value.
+CI uses `--fixed-fps 66` to run as fast as the machine allows. Physics stays at 60 Hz, so the interpolation check samples rig positions between physics ticks. Append `-- smoke`, `-- quarry` or `-- quarry_discovery` to the test command to run one suite. To run the smoke test in real time (about a minute), omit the frame rate.
 
 ```sh
 godot --headless --path . --script res://tests/run.gd -- smoke
 ```
 
-The test runs 201 checks, driving both players through the real input actions. It covers movement across seams, independent camera tracking, legacy saves, drilling and cargo, vein streaks and swapping ore into a full hold, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow, the tow fee and Guardian Link, the anchor bonus, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, drilling feedback (sound and shake), the pause menu, saving and continuing a run with either player's action key, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
+The smoke test runs 201 checks, driving both players through the real input actions. It covers movement across seams, independent camera tracking, legacy saves, drilling and cargo, vein streaks and swapping ore into a full hold, Sync XP, perks, tandem digs and the Sync Burst, hand-offs, pings, recall, the downed state with rescue, tow, the tow fee and Guardian Link, the anchor bonus, gas chains, heat and the heat shield, orders, the depth-gated shop, vaults, lift stations, relics, falling boulders, the magma chase, the Gate and the Hollow, ice and crumbling rock, drilling feedback (sound and shake), the pause menu, saving and continuing a run with either player's action key, and the whole Warden fight through to the end screen. It saves to its own file, so it never touches your save.
 
 To look at a scene without playing to it, run windowed with a staged screenshot:
 

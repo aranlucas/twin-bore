@@ -32,17 +32,10 @@ jobs:
       - name: Import project
         run: godot --headless --path . --import
 
-      - name: Run smoke test
+      - name: Run gameplay suites
         # At 66 fps the interpolation check samples positions between 60 Hz physics ticks.
-        run: godot --headless --path . --fixed-fps 66 --script res://tests/run.gd -- smoke
-
-      # The runner records errors even when an awaited helper resumes its caller.
-      # Keep the wall-clock timeout for engine hangs.
-      - name: Run quarry tests
-        run: |
-          for t in quarry quarry_discovery; do
-            timeout 120 godot --headless --path . --fixed-fps 60 --script res://tests/run.gd -- "$t"
-          done
+        # The runner catches errors in awaited helpers. The job timeout covers engine hangs.
+        run: godot --headless --path . --fixed-fps 66 --script res://tests/run.gd
 
   lint:
     name: Lint

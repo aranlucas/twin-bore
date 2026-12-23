@@ -38,16 +38,28 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.is_empty() or not EXPECTED.has(args[0]):
-		push_error("Expected a suite name after --")
-		quit(1)
-		return
-	var suite_name := args[0]
-	create_timer(240.0, true, false, true).timeout.connect(_timeout)
+	var suites: Array = EXPECTED.keys()
+	if not args.is_empty() and not args[0].begins_with("--seed="):
+		if not EXPECTED.has(args[0]):
+			push_error("Unknown suite: " + args[0])
+			quit(1)
+			return
+		suites = [args[0]]
+	for suite_name: String in suites:
+		var timer := create_timer(240.0, true, false, true)
+		timer.timeout.connect(_timeout)
+		if not await _run_suite(suite_name):
+			quit(1)
+			return
+		timer.timeout.disconnect(_timeout)
+	quit()
+
+
+func _run_suite(suite_name: String) -> bool:
+	errors.completed = false
 	var script := load("res://tests/%s_test.gd" % suite_name) as GDScript
 	if not script or not script.can_instantiate():
-		quit(1)
-		return
+		return false
 	var suite: Suite = script.new()
 	errors.expected_line = "PASS  %s checks=%d" % [suite_name, EXPECTED[suite_name]]
 	@warning_ignore("redundant_await")  # All concrete suites await frames.
@@ -56,14 +68,12 @@ func _run() -> void:
 		printerr(
 			"FAIL  %s checks=%d expected=%d" % [suite_name, suite.checks, EXPECTED[suite_name]]
 		)
-		quit(1)
-		return
+		return false
 	suite.finish(suite_name)
 	if not errors.completed or errors.failed:
 		printerr("FAIL  missing completion line for ", suite_name)
-		quit(1)
-		return
-	quit()
+		return false
+	return true
 
 
 func _timeout() -> void:
