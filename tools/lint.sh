@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lints every GDScript file. Needs Godot 4.8 stable and gdtoolkit 4.5 (`pip install "gdtoolkit==4.5.*"`)
 # on PATH. Run from anywhere:
-#   tools/lint.sh          check formatting, gdlint rules and Godot's warnings
+#   tools/lint.sh          check formatting, gdlint rules, generated files and Godot's warnings
 #   tools/lint.sh --fix    reformat with gdformat first
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -16,6 +16,19 @@ gdformat --check scripts tests tools || status=1
 
 echo "== gdlint"
 gdlint scripts tests tools || status=1
+
+# An import writes a .uid beside each script and shader, and rewrites .import files
+# when Godot adds options. Both are tracked, so a clean checkout must stay clean.
+echo "== godot generated files"
+stale=$(
+	git ls-files --others --exclude-standard -- '*.uid' '*.import'
+	git diff --name-only -- '*.uid' '*.import'
+)
+if [[ -n "$stale" ]]; then
+	echo "$stale"
+	echo "commit the files the import wrote"
+	status=1
+fi
 
 # Godot only reports warnings in the editor, so promote every one to an error
 # for this run (override.cfg is read on top of project.godot) and parse each
