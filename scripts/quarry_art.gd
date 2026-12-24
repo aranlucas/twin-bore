@@ -60,15 +60,37 @@ func sign_text(parent: Node3D, p: Vector3, caption: String, scale_px: float) -> 
 	parent.add_child(label)
 
 
-## Bakes the direct children of source into one mesh per material on target.
-func merge(source: Node3D, target: Node3D) -> void:
+## Joins the direct mesh children of source into one surface per material.
+func join(source: Node3D) -> Dictionary[Material, SurfaceTool]:
 	var batches: Dictionary[Material, SurfaceTool] = {}
 	for child in source.get_children():
 		var piece := child as MeshInstance3D
+		if not piece:
+			continue
 		var mat := piece.material_override
 		if not batches.has(mat):
 			batches[mat] = SurfaceTool.new()
 		batches[mat].append_from(piece.mesh, 0, piece.transform)
+	return batches
+
+
+## Replaces the static meshes directly under parent with one per material.
+## Every separate mesh costs a draw call in the view and in each shadow split.
+func fuse(parent: Node3D) -> void:
+	var batches := join(parent)
+	for child in parent.get_children():
+		if child is MeshInstance3D:
+			child.free()
+	for mat in batches:
+		var merged := MeshInstance3D.new()
+		merged.mesh = batches[mat].commit()
+		merged.material_override = mat
+		parent.add_child(merged)
+
+
+## Bakes the direct children of source into one mesh per material on target.
+func merge(source: Node3D, target: Node3D) -> void:
+	var batches := join(source)
 	for mat in batches:
 		var merged := MeshInstance3D.new()
 		merged.mesh = batches[mat].commit()
@@ -378,6 +400,7 @@ func _ready() -> void:
 					Vector3(0.2, floors * 3, 0.1),
 					Color("b6b5ac")
 				)
+		fuse(edge)
 	for i in 3:
 		var bay := Node3D.new()
 		add_child(bay)
@@ -400,6 +423,7 @@ func _ready() -> void:
 				stripe.rotation.y = -0.45
 		for j in 6:
 			box(bay, Vector3(j - 2.5, 0.12, 0), Vector3(0.04, 0.03, 5), RUBBER)
+		fuse(bay)
 
 
 func build_dust(
@@ -456,3 +480,12 @@ func build_dust(
 		rig.add_child(debris)
 		debris.position = Vector3(side * 1.32, 0.55, -1.25)
 		spoil.append(debris)
+	# The dust shader compiles when its first live particle is drawn, which froze
+	# the first drive for 0.1 s. Draw one puff at load, hidden under the ground.
+	var warmup := dust[0].duplicate() as CPUParticles3D
+	warmup.one_shot = true
+	warmup.finished.connect(warmup.queue_free)
+	rig.add_child(warmup)
+	warmup.position = Vector3.DOWN * 3
+	warmup.emitting = true
+	warmup.request_particles_process(0.3)
