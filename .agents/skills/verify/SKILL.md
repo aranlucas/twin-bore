@@ -10,7 +10,7 @@ The suites in `AGENTS.md` cover known behaviour. This plays the change. `tests/d
 ## Launch
 
 ```sh
-EVIDENCE=${VERIFY_EVIDENCE:-$(mktemp -d)}; SCRATCH=$(mktemp -d); PORT=${VERIFY_PORT:-6917}
+EVIDENCE=${VERIFY_EVIDENCE:-$(mktemp -d)}; SCRATCH=$(mktemp -d) && : > "$SCRATCH/.verify-run" || SCRATCH=; PORT=${VERIFY_PORT:-6917}
 mkdir -p "$EVIDENCE" "$SCRATCH/import"
 HOME="$SCRATCH/import" godot --headless --path . --import > "$EVIDENCE/import.log" 2>&1; echo "import $?"
 git status --porcelain > "$EVIDENCE/tree.txt"
@@ -66,7 +66,7 @@ Then follow the files in [features](features/README.md) that your change touches
 
 ```sh
 kill $NC; wait $NC 2>/dev/null
-rm -rf "${SCRATCH:?}"
+[ -f "${SCRATCH:?}/.verify-run" ] && rm -rf "$SCRATCH"
 git status --porcelain | diff "$EVIDENCE/tree.txt" - && echo "tree unchanged"
 lsof -nP -iTCP:"$PORT" -sTCP:LISTEN || echo "port free"
 ls "$EVIDENCE" && echo "evidence: $EVIDENCE"
