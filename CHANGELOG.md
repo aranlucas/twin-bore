@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.1](https://github.com/aranlucas/twin-bore/compare/v1.3.0...v1.3.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* track the files a Godot import writes ([#31](https://github.com/aranlucas/twin-bore/issues/31)) ([c75a636](https://github.com/aranlucas/twin-bore/commit/c75a636f3ffc3f03b6d61e20ced0a5cbe102c79a))
+
+
+### Performance Improvements
+
+* **quarry:** fix the first-drive freeze and batch the scenery ([#35](https://github.com/aranlucas/twin-bore/issues/35)) ([4706146](https://github.com/aranlucas/twin-bore/commit/4706146f42bb02f1b396c13d00a74d85dd425ae6))
+
 ## [1.3.0](https://github.com/aranlucas/twin-bore/compare/v1.2.0...v1.3.0) (2026-12-23)
 
 
