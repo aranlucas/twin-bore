@@ -4,6 +4,8 @@
 
 A 3D mining game made in Godot 4.8. It opens in a solo quarry; press **F2** for the two-player, same-keyboard co-op campaign.
 
+![A twin-drill rig cuts through a seam of rock and turquoise crystals.](docs/cover.jpg)
+
 ## Run
 
 Download a build from [Releases](https://github.com/aranlucas/twin-bore/releases). The macOS build is not notarized, so open **System Settings → Privacy & Security** and click **Open Anyway**, or run `xattr -dr com.apple.quarantine "Twin Bore.app"`.
