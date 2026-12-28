@@ -219,6 +219,13 @@ func teleport(to: Vector2) -> void:
 	reset_physics_interpolation()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PAUSED:
+		# A release in the menu mustn't become a handoff or ping on resume.
+		assist_armed = false
+		assist_hold = 0.0
+
+
 func _physics_process(dt: float) -> void:
 	_prev_pos = position
 	anim += dt
