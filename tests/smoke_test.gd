@@ -416,6 +416,22 @@ func _test_assist_key() -> void:
 	p1.vein_bonus = 10
 	p2.cargo.clear()
 	p2.vein_bonus = 0
+
+	# One player releases in the menu, the other holds through Resume.
+	Input.action_press("p1_assist")
+	Input.action_press("p2_assist")
+	await frames(5)
+	check(p1.assist_armed and p2.assist_armed, "both assists start before pause")
+	game.pause_menu.toggle()
+	Input.action_release("p1_assist")
+	await frames(2)
+	game.pause_menu.toggle()
+	await frames(3)
+	check(p1.cargo.size() == 2 and p2.cargo.is_empty(), "release during pause keeps cargo")
+	check(not p2.assist_armed and p2.assist_hold == 0.0, "resume requires a fresh assist press")
+	Input.action_release("p2_assist")
+	await frames(2)
+
 	await tap("p1_assist")
 	check(p1.cargo.is_empty() and p2.cargo.size() == 2, "assist next to partner hands over cargo")
 	check(p1.vein_bonus == 0 and p2.vein_bonus == 10, "the vein bonus goes with the cargo")
