@@ -99,20 +99,6 @@ func convex(pts: PackedVector2Array, c: Color) -> void:
 	triangles(tris, c)
 
 
-## A convex polygon with a colour per vertex, like draw_polygon(pts, colors).
-func convex_shaded(pts: PackedVector2Array, cols: PackedColorArray) -> void:
-	var n := pts.size()
-	if n < 3:
-		return
-	for i in range(1, n - 1):
-		_points.append(xform * pts[0])
-		_points.append(xform * pts[i])
-		_points.append(xform * pts[i + 1])
-		_colors.append(cols[0])
-		_colors.append(cols[i])
-		_colors.append(cols[i + 1])
-
-
 ## Any simple polygon, concave included.
 func polygon(pts: PackedVector2Array, c: Color) -> void:
 	var idx := Geometry2D.triangulate_polygon(pts)
