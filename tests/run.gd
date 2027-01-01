@@ -1,7 +1,7 @@
 extends SceneTree
 
 const Suite = preload("res://tests/suite.gd")
-const EXPECTED := {"smoke": 204, "quarry": 1405, "quarry_discovery": 334}
+const EXPECTED := {"smoke": 208, "quarry": 1405, "quarry_discovery": 334}
 
 var errors := ErrorLog.new()
 

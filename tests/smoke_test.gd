@@ -40,6 +40,21 @@ func tap(action: String) -> void:
 	await frames(2)
 
 
+## Press and release between two physics ticks, as a display faster than the tick
+## rate lets a player do: a frame passes before the rigs next read their keys.
+func tap_between_ticks(action: String) -> void:
+	var ticks := Engine.physics_ticks_per_second
+	Engine.physics_ticks_per_second = 20
+	await physics_frame
+	await process_frame
+	await process_frame
+	Input.action_press(action)
+	await frames(2)
+	Input.action_release(action)
+	await frames(2)
+	Engine.physics_ticks_per_second = ticks
+
+
 ## Put a rig at a cell on a fresh flat strip of ground and let it settle.
 func place(r: Rig, cell: Vector2i) -> void:
 	for dx in range(-2, 3):
@@ -405,6 +420,14 @@ func _test_pause_menu() -> void:
 	game.pause_menu.toggle()
 	check(not tree.paused and not game.pause_menu.visible, "Resume unpauses")
 	await frames(5)
+
+	for r in game.rigs:
+		var charges := r.charges
+		r.charges = 1
+		game.pause_menu.toggle()
+		await tap_between_ticks(r.prefix + "action")
+		check(not tree.paused and r.charges == 1, "%s choosing Resume sets off no charge" % r.label)
+		r.charges = charges
 
 
 ## One key, three uses: hand over cargo, ping, and (held) recall.
@@ -961,6 +984,19 @@ func _test_gate_and_hollow() -> void:
 	p2.position = world.cell_center(world.gate_pads[1] + Vector2i.UP)
 	p2.velocity = Vector2.ZERO
 	p2.state = Rig.State.NORMAL
+	game.bank += 1234  # earned since the last autosave
+	var bank_at_gate := game.bank
+	for i in 400:
+		await physics_frame
+		if game.transition > 0.0:
+			break
+	game.save_now()  # what "Save and quit" does while the screen fades
+	var kept := SaveGame.read(SAVE_PATH)
+	var intact: bool = kept.get("level") == 0 and kept.get("bank") == bank_at_gate
+	check(
+		game.transition > 0.0 and intact,
+		"quitting during the descent keeps everything up to the Gate"
+	)
 	for i in 400:
 		await physics_frame
 		if game.level == 1 and game.transition == 0.0:
@@ -1270,9 +1306,11 @@ func _test_warden() -> void:
 	)
 	check(game.frozen(), "rigs hold still while the end screen is up")
 	await frames(170)
-	await tap("p1_action")
+	p1.charges = 1
+	await tap_between_ticks("p1_action")
 	await frames(5)
 	check(
 		not game.show_end and not game.frozen(),
 		"the action key dismisses the end screen to keep digging"
 	)
+	check(p1.charges == 1, "dismissing the end screen sets off no charge")

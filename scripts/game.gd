@@ -652,7 +652,6 @@ func _process(dt: float) -> void:
 	card_t = maxf(card_t - dt, 0.0)
 	_follow_rigs(dt)
 	_update_transition(dt)
-	_update_end_screen(dt)
 	_age_pings(dt)
 	_update_tallies(dt)
 	_count_bank(dt)
@@ -690,7 +689,8 @@ func _update_end_screen(dt: float) -> void:
 		end_t > 2.5
 		and (Input.is_action_just_pressed("p1_action") or Input.is_action_just_pressed("p2_action"))
 	):
-		show_end = false
+		# Like Continue: the rigs stay frozen until this tick ends.
+		set_deferred(&"show_end", false)
 
 
 func _age_pings(dt: float) -> void:
@@ -718,6 +718,7 @@ func _physics_process(dt: float) -> void:
 	if awaiting_choice:
 		_process_choice()  # on the physics tick, like the rigs read their keys
 		return
+	_update_end_screen(dt)
 	_update_link(dt)
 	_share_fuel(dt)
 	for r in rigs:
@@ -1519,6 +1520,7 @@ func _update_gate(dt: float) -> void:
 func descend() -> void:
 	if transition > 0.0 or level >= World.LEVELS.size() - 1:
 		return
+	save_now()  # saving is off until the change is over, and a player may quit before then
 	transition = 0.001
 	_swapped = false
 	for r in rigs:
