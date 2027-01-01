@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.2](https://github.com/aranlucas/twin-bore/compare/v1.3.1...v1.3.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **co-op:** cancel pending assist inputs on pause ([#38](https://github.com/aranlucas/twin-bore/issues/38)) ([7e06e2d](https://github.com/aranlucas/twin-bore/commit/7e06e2d1487c72f9368079c840266a27463f51fe))
+* **co-op:** keep menu presses from reaching the rigs and save before the descent ([#42](https://github.com/aranlucas/twin-bore/issues/42)) ([bd6e32d](https://github.com/aranlucas/twin-bore/commit/bd6e32d5e90f298a338118b6e87e1072010b9e5e))
+
 ## [1.3.1](https://github.com/aranlucas/twin-bore/compare/v1.3.0...v1.3.1) (2026-12-26)
 
 
