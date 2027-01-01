@@ -45,7 +45,9 @@ func toggle() -> void:
 	queue_redraw()
 
 
-func _process(_dt: float) -> void:
+## Reads keys on the physics tick, like the rigs, and after them in the tree: a
+## press that closes the menu is spent before they run again.
+func _physics_process(_dt: float) -> void:
 	if not visible:
 		return
 	if _pressed("up"):
